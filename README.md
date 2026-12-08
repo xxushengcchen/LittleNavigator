@@ -2,9 +2,9 @@
 
 🏁 iRacing 中文语音助手与 Spotter 语音包。按住说话键问一句，松开后听中文回答——油量、剩余时间、名次、圈速、前后车、分段损失都能问。
 
-Windows 10 2004+ / Windows 11 x64 · 本地规则问答不需要 API Key · [源码公开 · 个人非商业免费](LICENSE)
+Windows 10 2004+ / Windows 11 x64 · 本地规则问答不需要 API Key · [MIT 开源许可](LICENSE)
 
-> **当前正式版 v1.6.6。** 从 v1.6.0 起，项目源码改用 PolyForm Noncommercial：个人、非商业用途免费，商业使用需另行取得[商业授权](COMMERCIAL-LICENSE.md)。v1.5.5 及更早版本仍按 MIT 授权。
+> **当前正式版 v1.6.6。** 本分支起项目源代码已恢复采用 [MIT License](LICENSE) 开源授权（变更记录见 [LICENSE-CHANGE.md](LICENSE-CHANGE.md)）。
 
 [⬇️ 下载最新版](https://github.com/xxushengcchen/LittleNavigator/releases/latest) · [完整使用指南](docs/guide/user-guide.md) · [三步开始使用](#三步开始使用) · [反馈问题](https://github.com/xxushengcchen/LittleNavigator/issues)
 
@@ -71,7 +71,7 @@ Windows 10 2004+ / Windows 11 x64 · 本地规则问答不需要 API Key · [源
 
 ## 参与开发
 
-构建、测试、语音包制作与发布流程见 [开发说明](DEVELOPMENT.md) 与 [贡献指南](CONTRIBUTING.md)。源码采用 PolyForm Noncommercial 1.0.0，**不是 OSI 开源许可**：欢迎阅读、修改、自行使用，但再分发与商业用途受条款限制。商标与随包素材的权利归各自权利人，不因源码许可而转授，详见 [第三方说明](THIRD_PARTY_NOTICES.md) 与 [素材许可](ASSETS-LICENSE.md)。
+构建、测试、语音包制作与发布流程见 [开发说明](DEVELOPMENT.md) 与 [贡献指南](CONTRIBUTING.md)。项目源代码采用 [MIT License](LICENSE) 开源许可。商标与随包第三方素材的权利归各自权利人，不因源码许可而转授，详见 [第三方说明](THIRD_PARTY_NOTICES.md) 与 [素材许可](ASSETS-LICENSE.md)。
 
 ## 致谢
 
@@ -115,4 +115,4 @@ Windows 10 2004+ / Windows 11 x64 · 本地规则问答不需要 API Key · [源
 
 ---
 
-作者与维护者：[@xxushengcchen](https://github.com/xxushengcchen)。商业授权请见 [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)。
+作者与维护者：[@xxushengcchen](https://github.com/xxushengcchen)。源代码许可见 [LICENSE](LICENSE)。

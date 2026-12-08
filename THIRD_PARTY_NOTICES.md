@@ -1,6 +1,6 @@
 # 素材和第三方依赖
 
-项目自己的程序源代码使用 [PolyForm Noncommercial License 1.0.0](LICENSE)：个人、非商业免费，商业使用需单独取得 [商业授权](COMMERCIAL-LICENSE.md)。这个许可不自动授予 iRacing、MOONDROP 等第三方名称、标识、预训练模型和语音素材的权利；项目自制素材的边界见 [ASSETS-LICENSE.md](ASSETS-LICENSE.md)。
+项目自己的程序源代码使用 [MIT License](LICENSE) 开源许可。这个许可不自动授予 iRacing、MOONDROP 等第三方名称、标识、预训练模型和语音素材的权利；项目素材与第三方边界见 [ASSETS-LICENSE.md](ASSETS-LICENSE.md)。
 
 - iRacing 遥测通过 pyirsdk 读取；SDK 字段解释以 iRacing 官方资料和实际遥测为准。
 - 本地识别使用 SenseVoice 模型，由 sherpa-onnx 运行。模型从发行版取用，分发和训练用途须遵循模型提供方的许可。
