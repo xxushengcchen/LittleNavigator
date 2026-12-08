@@ -449,5 +449,37 @@ class ShippedConfigDisambiguateTests(unittest.TestCase):
         self.assertIn("enabled", dis)
 
 
+class LocalTtsConfigTests(unittest.TestCase):
+    """本地 sherpa-onnx TTS 适配器配置校验。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+        (self.root / "config.yaml").write_text(yaml.safe_dump({}), encoding="utf-8")
+
+    def load(self):
+        return config.load(self.root / "config.yaml")
+
+    def test_local_adapter_is_accepted_with_defaults(self):
+        (self.root / "config.local.yaml").write_text(
+            yaml.safe_dump({"ai": {"tts": {"adapter": "local"}}}), encoding="utf-8")
+        tts = self.load()["ai"]["tts"]
+        self.assertEqual(tts["adapter"], "local")
+        self.assertEqual(tts["num_threads"], 4)
+        self.assertEqual(tts["num_steps"], 4)
+        self.assertEqual(tts["speed"], 1.0)
+
+    def test_invalid_local_tts_numbers_are_rejected(self):
+        for bad in ({"num_threads": 0}, {"num_threads": True}, {"num_steps": 99},
+                    {"speed": 0.2}, {"speed": float("nan")}, {"model_dir": 123}):
+            with self.subTest(bad=bad):
+                (self.root / "config.local.yaml").write_text(
+                    yaml.safe_dump({"ai": {"tts": {"adapter": "local", **bad}}}),
+                    encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    self.load()
+
+
 if __name__ == '__main__':
     unittest.main()

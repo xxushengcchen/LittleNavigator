@@ -199,7 +199,8 @@ ai:
     - query_weather
     - query_damage
   # 语音合成（可选，默认关）。不配就只有文字，不影响使用。
-  #   adapter: off | doubao | openai
+  #   adapter: off | local | doubao | openai
+  #   local 使用本机 models/tts/ 下的 sherpa-onnx ZipVoice-Distill 模型，免 API Key
   #   豆包额外需要 speaker（音色 ID），resource_id 默认 seed-tts-2.0
   #   OpenAI 兼容需要 base_url + voice
   tts:
@@ -212,6 +213,12 @@ ai:
     format: "wav"
     sample_rate: 16000
     timeout_s: 2.5
+    model_dir: ""
+    num_threads: 4
+    speed: 1.0
+    num_steps: 4
+    prompt_wav: ""
+    prompt_text: ""
 
 # ---------------------------------------------------------------------------
 #  Overlay 第二窗口（可选，默认关闭）

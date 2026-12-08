@@ -913,7 +913,10 @@ class Service:
                                    ("ai", "tts", {"adapter", "base_url", "api_key",
                                                   "model", "voice", "speaker",
                                                   "resource_id", "format",
-                                                  "sample_rate", "timeout_s"})]:
+                                                  "sample_rate", "timeout_s",
+                                                  "model_dir", "num_threads",
+                                                  "speed", "num_steps",
+                                                  "prompt_wav", "prompt_text"})]:
             if key in patch.get(section, {}):
                 value = patch[section][key]
                 if not isinstance(value, dict) or set(value) - keys:

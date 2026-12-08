@@ -166,7 +166,7 @@ DEFAULTS: dict[str, Any] = {
             "query_opponent", "query_weather", "query_damage",
         ],
         "tts": {
-            "adapter": "off",          # off | doubao | openai
+            "adapter": "off",          # off | doubao | openai | local
             "base_url": "",
             "api_key": "",
             "model": "",
@@ -176,6 +176,12 @@ DEFAULTS: dict[str, Any] = {
             "format": "wav",
             "sample_rate": 16000,
             "timeout_s": 2.5,
+            "model_dir": "",           # local 模型目录，留空默认 <models_dir>/tts
+            "num_threads": 4,          # local CPU 线程数（1–16）
+            "speed": 1.0,              # local 语速（0.5–2.0）
+            "num_steps": 4,            # local 流匹配步数（1–16）
+            "prompt_wav": "",          # local 参考音频，留空默认 model_dir/prompt.wav
+            "prompt_text": "",         # local 参考文本，留空默认读 model_dir/prompt.txt
         },
     },
     # 桌面 Overlay 第二窗口。默认关闭——多一个置顶窗口会挡住游戏画面，
@@ -447,7 +453,7 @@ def _validate_overlay(cfg: dict) -> None:
 
 
 _AI_MODES = ("whitelist", "analysis_key", "full", "all")
-_TTS_ADAPTERS = ("off", "doubao", "openai")
+_TTS_ADAPTERS = ("off", "doubao", "openai", "local")
 THINKING_MODES = ("off", "low")
 
 
@@ -526,9 +532,17 @@ def _validate_ai(cfg: dict) -> None:
     if tts.get("adapter") not in _TTS_ADAPTERS:
         raise ValueError(f"ai.tts.adapter 必须是 {_TTS_ADAPTERS} 之一")
     for key in ("base_url", "api_key", "model", "voice", "speaker",
-                "resource_id", "format"):
+                "resource_id", "format", "model_dir", "prompt_wav",
+                "prompt_text"):
         if not isinstance(tts.get(key), str):
             raise ValueError(f"ai.tts.{key} 必须为字符串")
+    for key in ("num_threads", "num_steps"):
+        val = tts.get(key)
+        if isinstance(val, bool) or not isinstance(val, int) or not 1 <= val <= 16:
+            raise ValueError(f"ai.tts.{key} 必须是 1–16 的整数")
+    speed = tts.get("speed")
+    if not _finite_number(speed) or not 0.5 <= speed <= 2.0:
+        raise ValueError("ai.tts.speed 必须是 0.5–2.0 之间的有限数")
 
 
 def ai_disambiguate_view(cfg: dict | None) -> dict:

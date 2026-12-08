@@ -220,3 +220,115 @@ class StreamingWavFixTests(unittest.TestCase):
             audio = e.synth("测试")
         with wave.open(io.BytesIO(audio), "rb") as w:
             self.assertEqual(w.getnframes(), 16000)
+
+
+class LocalZipvoiceTtsTests(unittest.TestCase):
+    """本地 sherpa-onnx ZipVoice-Distill 适配器（免 API Key）单元测试。"""
+
+    def _make_model_dir(self, root):
+        import pathlib
+        import wave
+        d = pathlib.Path(root) / "tts"
+        d.mkdir(parents=True, exist_ok=True)
+        for name in ("encoder.int8.onnx", "decoder.int8.onnx",
+                     "vocos_24khz.onnx", "tokens.txt", "lexicon.txt"):
+            (d / name).write_bytes(b"stub")
+        (d / "espeak-ng-data").mkdir()
+        with wave.open(str(d / "prompt.wav"), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(24000)
+            wf.writeframes(b"\x00\x10" * 2400)
+        (d / "prompt.txt").write_text("现在进入第三圈，节奏非常稳。", encoding="utf-8")
+        return d
+
+    def test_normalize_replaces_awkward_english_and_dedups(self):
+        from src.tts_engine import normalize_local_tts_text
+        self.assertEqual(
+            normalize_local_tts_text("前方黄旗 Yellow Flag，左侧清空 Clear！"),
+            "前方黄旗，左侧清空 已清空！",
+        )
+        self.assertEqual(
+            normalize_local_tts_text("前车 Box Box，刷新 PB，排在 P1"),
+            "前车 Box Box，刷新 PB，排在 P1",
+        )
+        self.assertEqual(
+            normalize_local_tts_text("Clear Left，注意安全"),
+            "左侧已清空，注意安全",
+        )
+
+    def test_samples_to_wav_bytes_prevents_clipping(self):
+        import io
+        import struct
+        import wave
+        import numpy as np
+        from src.tts_engine import _samples_to_wav_bytes
+        # 故意超幅（1.5），应被归一到 <= 0.92，不削波到 32767
+        raw_samples = np.array([0.0, 1.5, -1.5, 0.5] * 200, dtype=np.float32)
+        blob = _samples_to_wav_bytes(raw_samples, 24000)
+        with wave.open(io.BytesIO(blob), "rb") as wf:
+            self.assertEqual(wf.getnchannels(), 1)
+            self.assertEqual(wf.getsampwidth(), 2)
+            self.assertEqual(wf.getframerate(), 24000)
+            frames = struct.unpack(f"<{wf.getnframes()}h", wf.readframes(wf.getnframes()))
+        peak = max(abs(s) for s in frames) / 32768.0
+        self.assertLessEqual(peak, 0.93)
+        self.assertGreater(peak, 0.85)
+
+    def test_missing_model_dir_raises_clear_error(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            e = TtsEngine("local", {"model_dir": td + "/does_not_exist"})
+            with self.assertRaises(TtsError) as ctx:
+                e.synth("油量还够")
+            self.assertIn("不存在", str(ctx.exception))
+
+    def test_incomplete_model_dir_lists_missing_files(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            e = TtsEngine("local", {"model_dir": td})
+            with self.assertRaises(TtsError) as ctx:
+                e.synth("油量还够")
+            msg = str(ctx.exception)
+            self.assertIn("encoder.int8.onnx", msg)
+            self.assertIn("vocos_24khz.onnx", msg)
+            self.assertIn("prompt.wav", msg)
+
+    def test_local_synth_uses_zipvoice_and_returns_valid_wav(self):
+        import io
+        import tempfile
+        import wave
+        from types import SimpleNamespace
+        import numpy as np
+        from src import tts_engine
+
+        captured = {}
+
+        class FakeOfflineTts:
+            def generate(self, text, **kwargs):
+                captured["text"] = text
+                captured.update(kwargs)
+                return SimpleNamespace(
+                    samples=np.full(4800, 0.25, dtype=np.float32),
+                    sample_rate=24000,
+                )
+
+        with tempfile.TemporaryDirectory() as td:
+            model_dir = self._make_model_dir(td)
+            tts_engine._LOCAL_CACHE.clear()
+            e = TtsEngine("local", {"model_dir": str(model_dir), "num_threads": 2,
+                                    "speed": 1.0, "num_steps": 4})
+            with patch("src.tts_engine._create_sherpa_zipvoice",
+                       return_value=FakeOfflineTts()) as mock_create:
+                audio1 = e.synth("前方 Yellow Flag，注意靠右")
+                audio2 = e.synth("油量充足")
+            # 两次调用应命中进程缓存，只构造一次 OfflineTts
+            self.assertEqual(mock_create.call_count, 1)
+            self.assertEqual(captured["sample_rate"], 24000)
+            self.assertEqual(captured["num_steps"], 4)
+            self.assertEqual(captured["prompt_text"], "现在进入第三圈，节奏非常稳。")
+            with wave.open(io.BytesIO(audio1), "rb") as wf:
+                self.assertEqual(wf.getframerate(), 24000)
+                self.assertEqual(wf.getnframes(), 4800)
+            self.assertGreater(len(audio2), 512)
+            tts_engine._LOCAL_CACHE.clear()

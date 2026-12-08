@@ -232,7 +232,7 @@ TTS 在同页的折叠区单独配置、保存；不配 TTS 时 AI 只有文字�
 intents_examples.yaml 是短语库；models 是本地模型；build 下是语音。
 使用说明、LICENSE、LICENSE-CHANGE.md、ASSETS-LICENSE.md、COMMERCIAL-LICENSE.md、
 TRADEMARK.md、INSTALLER-EULA.md、THIRD_PARTY_NOTICES.md 随包提供。
-个人非商业免费；商业使用需单独取得商业授权（见 COMMERCIAL-LICENSE.md）。
+源代码按 MIT License 开源（见 LICENSE）；第三方素材与品牌权利另见 THIRD_PARTY_NOTICES.md 与 ASSETS-LICENSE.md。
 不要向公开反馈上传 API Key 或完整个人日志。
 
 六、数据范围
@@ -317,12 +317,15 @@ def main() -> int:
     if not args.no_assets:
         print("铺模型与语音包（几百 MB，慢一点）…")
         n1 = copy_tree(PROJ / "models" / "sense-voice", out_dir / "models" / "sense-voice")
+        tts_src = PROJ / "models" / "tts"
+        n_tts = copy_tree(tts_src, out_dir / "models" / "tts") if tts_src.is_dir() else 0
         n2 = copy_tree(PROJ / "build" / "pack" / "Mandarin-CNTW-Xusheng_Chen",
                        out_dir / "build" / "pack" / "Mandarin-CNTW-Xusheng_Chen")
         n3 = copy_tree(PROJ / "build" / "assistant-extra",
                        out_dir / "build" / "assistant-extra")
         n4 = copy_tree(PROJ/'build'/'assistant-telemetry',out_dir/'build'/'assistant-telemetry')
-        print(f"模型 {n1} 个文件 / 语音包 {n2} 个 / 助手素材 {n3+n4} 个")
+        tts_info = f" / 本地 TTS {n_tts} 个" if n_tts else ""
+        print(f"模型 {n1} 个文件{tts_info} / 语音包 {n2} 个 / 助手素材 {n3+n4} 个")
 
     total = sum(f.stat().st_size for f in out_dir.rglob("*") if f.is_file())
     print(f"\n发行目录：{out_dir}")

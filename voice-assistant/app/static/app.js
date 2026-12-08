@@ -974,7 +974,7 @@
       field('API Key','<input class="ira-input" id="ira-ai-key" type="password" autocomplete="off" placeholder="'+(a.api_key_set?'已配置，留空不修改':'粘贴你的密钥')+'">','密钥仅保存在本机，不随安装包发布。')+
       '</div><div class="ira-row settings-actions"><button class="ira-btn ira-btn-primary" id="ira-ai-save" type="button">保存模型设置</button><button class="ira-btn" id="ira-ai-test" type="button">测试连接</button><span class="ira-savehint" id="ira-ai-testout" role="status"></span></div>'+
       '<details class="settings-disclosure"'+(tts.adapter && tts.adapter!=='off'?' open':'')+'><summary>语音合成<span>让 AI 回答与等待语音通过耳机播放</span></summary><div class="ira-form ai-form-grid">'+
-      field('合成服务','<select class="ira-select" id="ira-tts-adapter"><option value="off"'+(tts.adapter==='off'?' selected':'')+'>关闭 · 仅文字</option><option value="doubao"'+(tts.adapter==='doubao'?' selected':'')+'>豆包</option><option value="openai"'+(tts.adapter==='openai'?' selected':'')+'>OpenAI 兼容</option></select>','本地规则的语音包播报不受此开关影响。')+
+      field('合成服务','<select class="ira-select" id="ira-tts-adapter"><option value="off"'+(tts.adapter==='off'?' selected':'')+'>关闭 · 仅文字</option><option value="local"'+(tts.adapter==='local'?' selected':'')+'>本地离线 · 免 API Key</option><option value="doubao"'+(tts.adapter==='doubao'?' selected':'')+'>豆包</option><option value="openai"'+(tts.adapter==='openai'?' selected':'')+'>OpenAI 兼容</option></select>','本地离线使用内置 sherpa-onnx（models/tts/）；本地规则的语音包播报不受此开关影响。')+
       field('音色','<input class="ira-input" id="ira-tts-speaker" value="'+esc(tts.speaker || tts.voice || '')+'" placeholder="speaker 或 voice">','填写语音服务支持的音色名称。')+
       field('服务地址','<input class="ira-input" id="ira-tts-url" value="'+esc(tts.base_url || '')+'" placeholder="OpenAI 兼容服务才需要">','豆包使用内置服务地址。')+
       field('语音 API Key','<input class="ira-input" id="ira-tts-key" type="password" autocomplete="off" placeholder="'+(tts.api_key_set?'已配置，留空不修改':'粘贴语音服务密钥')+'">','与模型密钥分别保存。')+
@@ -1301,6 +1301,29 @@
         } catch (e) { out.textContent = "采集失败：" + e.message; }
       });
     }
+    var ttsAdapter = $("#ira-tts-adapter", panel);
+    function syncTtsAdapterFields() {
+      if (!ttsAdapter) return;
+      var isLocal = ttsAdapter.value === "local";
+      var spEl = $("#ira-tts-speaker", panel);
+      var urlEl = $("#ira-tts-url", panel);
+      var keyEl = $("#ira-tts-key", panel);
+      if (spEl) {
+        spEl.disabled = isLocal;
+        spEl.placeholder = isLocal ? "本地离线使用 models/tts/prompt.wav" : "speaker 或 voice";
+      }
+      if (urlEl) {
+        urlEl.disabled = isLocal;
+        urlEl.placeholder = isLocal ? "本地离线无需服务地址" : "OpenAI 兼容服务才需要";
+      }
+      if (keyEl) {
+        keyEl.disabled = isLocal;
+        if (isLocal) keyEl.placeholder = "本地离线无需 API Key";
+      }
+    }
+    syncTtsAdapterFields();
+    if (ttsAdapter) ttsAdapter.addEventListener("change", syncTtsAdapterFields);
+
     var ttsSave = $("#ira-tts-save", panel);
     if (ttsSave) {
       ttsSave.addEventListener("click", async function () {

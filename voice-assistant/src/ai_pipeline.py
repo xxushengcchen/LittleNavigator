@@ -231,9 +231,16 @@ class AiPipeline:
                 thinking_mode=self.thinking_mode)
 
         self.tts: TtsEngine | None = None
-        tts_cfg = ai.get("tts") or {}
+        tts_cfg = dict(ai.get("tts") or {})
         adapter = tts_cfg.get("adapter") or "off"
         if adapter != "off":
+            if adapter == "local":
+                from . import config as cfg_mod
+                if (cfg or {}).get("_root"):
+                    tts_cfg["_root"] = cfg["_root"]
+                asr_models_dir = ((cfg or {}).get("asr") or {}).get("models_dir")
+                if asr_models_dir:
+                    tts_cfg["_models_dir"] = str(cfg_mod.resolve(cfg, asr_models_dir))
             try:
                 self.tts = TtsEngine(adapter, tts_cfg)
             except ValueError:

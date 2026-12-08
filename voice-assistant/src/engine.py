@@ -1059,6 +1059,9 @@ class Assistant:
                 "model": tts.get("model") or "",
                 "voice": tts.get("voice") or "",
                 "speaker": tts.get("speaker") or "",
+                "model_dir": tts.get("model_dir") or "",
+                "num_threads": tts.get("num_threads", 4),
+                "speed": tts.get("speed", 1.0),
                 "api_key_set": bool(tts.get("api_key")),
             },
         }
