@@ -35,7 +35,7 @@ def service(tmp_path, monkeypatch):
     svc.listener = None
     svc.listener_lock = threading.RLock()
     svc.asst = SimpleNamespace(
-        cfg=svc.cfg, picker=SimpleNamespace(cooldown=svc.cfg["voice_pack"]["cooldown"]),
+        cfg=svc.cfg,
         _operation_lock=threading.RLock(), apply_live=Mock(),
         reload_switchables=Mock(return_value={}),
     )

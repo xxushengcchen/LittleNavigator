@@ -471,13 +471,28 @@ class TtsEngine:
             raise TtsError(f"音频过短（{len(audio)} 字节），判定为失败")
         return fix_streaming_wav(audio)
 
-    def test(self) -> dict:
+    def local_status(self) -> dict:
+        """探测本地离线 TTS 模型目录是否完整（不加载模型、不抛异常）。"""
+        if self.adapter != "local":
+            return {"ready": self.adapter != "off", "model_dir": "", "error": None}
+        model_dir = self._local_model_dir()
+        try:
+            _resolve_local_assets(
+                model_dir,
+                prompt_wav_cfg=str(self.config.get("prompt_wav") or ""),
+                prompt_text_cfg=str(self.config.get("prompt_text") or ""),
+            )
+            return {"ready": True, "model_dir": str(model_dir), "error": None}
+        except TtsError as exc:
+            return {"ready": False, "model_dir": str(model_dir), "error": str(exc)}
+
+    def test(self, text: str = "测试语音合成。") -> dict:
         """界面「测试合成」：合成一句短话，报告耗时与结果。"""
         import time
 
         started = time.monotonic()
         try:
-            audio = self.synth("测试语音合成。")
+            audio = self.synth(text or "测试语音合成。")
             return {"ok": True, "bytes": len(audio),
                     "latency_ms": round((time.monotonic() - started) * 1000)}
         except Exception as exc:       # noqa: BLE001

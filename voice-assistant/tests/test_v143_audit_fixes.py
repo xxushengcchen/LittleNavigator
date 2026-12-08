@@ -122,11 +122,8 @@ class SwitchHotReloadTests(unittest.TestCase):
 
         root = pathlib.Path(tmp).resolve()
         cfg = make_cfg(root, cc_enabled)
-        from tests.test_engine_car import fake_pack
-
-        with patch("src.engine.VoicePack.load_many", return_value=fake_pack()):
-            with patch("src.engine.Assistant._build_ai", return_value=None):
-                a = Assistant(cfg, no_play=True, out=io.StringIO())
+        with patch("src.engine.Assistant._build_ai", return_value=None):
+            a = Assistant(cfg, no_play=True, out=io.StringIO())
         return a
 
     def test_reload_rebuilds_car_controller(self):
@@ -149,25 +146,23 @@ class SwitchHotReloadTests(unittest.TestCase):
 
 
 class EmptyTextGuardTests(unittest.TestCase):
-    """#8 空识别仍请求大模型。"""
+    """#8 空识别绝不请求大模型。"""
 
     def test_ai_not_engaged_for_blank_text(self):
         from src.engine import Assistant
-        from src.query_class import QueryKind
         from tests.test_engine_car import make_cfg
 
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp).resolve()
             cfg = make_cfg(root, False)
-            cfg["ai"] = {"enabled": True}
-            from tests.test_engine_car import fake_pack
-
-            with patch("src.engine.VoicePack.load_many", return_value=fake_pack()):
-                with patch("src.engine.Assistant._build_ai",
-                           return_value=MagicMock(mode="full", whitelist=[])):
-                    a = Assistant(cfg, no_play=True, out=io.StringIO())
-            self.assertFalse(a._ai_should_engage(QueryKind.UNKNOWN, "   "))
-            self.assertFalse(a._ai_should_engage(QueryKind.UNKNOWN, ""))
+            cfg["ai"] = {"enabled": True, "tts": {"adapter": "off"}}
+            with patch("src.engine.Assistant._build_ai",
+                       return_value=MagicMock(available=True)):
+                a = Assistant(cfg, no_play=True, out=io.StringIO())
+            for blank in ("   ", ""):
+                rec = a.ask(blank, source="voice")
+                self.assertFalse(rec.get("ai_eligible", False))
+                self.assertFalse(rec["ok"])
 
 
 class TtsTests(unittest.TestCase):

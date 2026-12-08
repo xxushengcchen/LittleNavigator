@@ -35,14 +35,7 @@ class KeyIsolationTests(unittest.TestCase):
 
     def _assistant(self):
         cfg = config.load(self.root / "config.yaml")
-        with unittest.mock.patch("src.engine.VoicePack.load_many") as load:
-            pack = unittest.mock.MagicMock()
-            pack.variants = {}
-            pack.stats.return_value = {"msgIds": 0, "clips": 0, "avg_variants": 0}
-            pack.sample_rate.return_value = 16000
-            pack.has.return_value = False
-            load.return_value = pack
-            return Assistant(cfg, no_play=True, out=unittest.mock.MagicMock())
+        return Assistant(cfg, no_play=True, out=unittest.mock.MagicMock())
 
     def test_config_load_keeps_key_internally(self):
         cfg = config.load(self.root / "config.yaml")
@@ -97,42 +90,15 @@ class ConfigureAckTests(unittest.TestCase):
                           "applied": {}})
         return svc
 
-    def test_configure_accepts_ack_enabled(self):
+    def test_configure_rejects_removed_ack_and_disambiguate(self):
         svc = self._service()
-        result = svc.configure({"ai": {"ack": {"enabled": False}}})
-        self.assertTrue(result["ok"])
-        svc._configure.assert_called_once()
-        self.assertEqual(svc._configure.call_args.args[0],
-                         {"ai": {"ack": {"enabled": False}}})
-
-    def test_configure_accepts_disambiguate(self):
-        """v1.5.5：AI 意图仲裁的开关/超时/置信度走同一条配置保存路径。"""
-        svc = self._service()
-        patch = {"ai": {"disambiguate": {"enabled": False,
-                                          "timeout_s": 0.8,
-                                          "min_confidence": 0.7}}}
-        result = svc.configure(patch)
-        self.assertTrue(result["ok"])
-        svc._configure.assert_called_once()
-        self.assertEqual(svc._configure.call_args.args[0], patch)
-
-    def test_configure_rejects_unknown_disambiguate_key(self):
-        svc = self._service()
-        with self.assertRaises(ValueError):
-            svc.configure({"ai": {"disambiguate": {"enabled": True,
-                                                   "temperature": 0}}})
-        svc._configure.assert_not_called()
-
-    def test_configure_rejects_unknown_ack_key(self):
-        svc = self._service()
-        with self.assertRaises(ValueError):
-            svc.configure({"ai": {"ack": {"play_sound": True}}})
-        svc._configure.assert_not_called()
-
-    def test_configure_rejects_ack_not_object(self):
-        svc = self._service()
-        with self.assertRaises(ValueError):
-            svc.configure({"ai": {"ack": False}})
+        for bad in ({"ai": {"ack": {"enabled": False}}},
+                    {"ai": {"disambiguate": {"enabled": False}}},
+                    {"voice_pack": {"cooldown": 2}},
+                    {"intent": {"voice_strict": True}}):
+            with self.subTest(patch=bad):
+                with self.assertRaises(ValueError):
+                    svc.configure(bad)
         svc._configure.assert_not_called()
 
     def test_configure_accepts_20_percent_opacity(self):
@@ -168,9 +134,9 @@ class OverlayAndModeShapeTests(unittest.TestCase):
     这里只守住 Service 这类「配置允许字段 / 状态摘要」的结构性契约。
     """
 
-    def test_ai_mode_all_is_supported(self):
+    def test_tts_local_adapter_is_supported(self):
         from src import config as cfg_mod
-        self.assertIn("all", cfg_mod._AI_MODES)
+        self.assertIn("local", cfg_mod._TTS_ADAPTERS)
 
     def test_configure_allows_overlay_section(self):
         from app.server import Service
@@ -280,13 +246,11 @@ class ConfigureV152Tests(unittest.TestCase):
                           "applied": {}})
         return svc
 
-    def test_accepts_global_stop_local_and_thinking_mode(self):
+    def test_accepts_thinking_mode(self):
         svc = self._service()
-        result = svc.configure({"ai": {"global_stop_local": False,
-                                       "thinking_mode": "low"}})
+        result = svc.configure({"ai": {"thinking_mode": "low"}})
         self.assertTrue(result["ok"])
-        svc._configure.assert_called_once_with(
-            {"ai": {"global_stop_local": False, "thinking_mode": "low"}})
+        svc._configure.assert_called_once_with({"ai": {"thinking_mode": "low"}})
 
     def test_rejects_bad_thinking_mode(self):
         svc = self._service()
@@ -294,10 +258,10 @@ class ConfigureV152Tests(unittest.TestCase):
             svc.configure({"ai": {"thinking_mode": "high"}})
         svc._configure.assert_not_called()
 
-    def test_rejects_non_bool_global_stop_local(self):
+    def test_rejects_removed_global_stop_local(self):
         svc = self._service()
         with self.assertRaises(ValueError):
-            svc.configure({"ai": {"global_stop_local": "yes"}})
+            svc.configure({"ai": {"global_stop_local": False}})
         svc._configure.assert_not_called()
 
     def test_accepts_overlay_xy(self):

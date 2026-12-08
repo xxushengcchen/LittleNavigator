@@ -1,6 +1,4 @@
-"""键盘问答控制台 —— 里程碑 1 的入口（M3 起与语音入口共用 engine）。
-
-用打字代替麦克风，验证「问题 → 意图 → 遥测 → msgId → 播放」这条链路。
+"""键盘问答控制台：用打字代替麦克风验证「文本 → 预检 → AI 工程师 / 进站控制 → TTS 播报」。
 
     python -m src.console              # 按 config.yaml 的 provider
     python -m src.console --sim        # 强制用模拟遥测
@@ -14,20 +12,16 @@ import sys
 
 from . import config as cfg_mod
 from .engine import Assistant
-def _close_quietly(asst) -> None:
-    """关闭引擎资源；清理失败只提示，不改变退出码、也不掩盖原始异常。
+from .query_class import QueryKind
 
-    审计 R13：以前只有正常走完的路径会 close()，--once/--wav/初始化后
-    出错等早退路径会把监听线程与日志句柄留在进程里。
-    """
+
+def _close_quietly(asst) -> None:
     if asst is None:
         return
     try:
         asst.close()
     except Exception as exc:          # noqa: BLE001
         print(f"⚠ 关闭资源时出错（不影响退出）：{exc}", file=sys.stderr)
-
-
 
 
 def _fmt_snapshot(s) -> str:
@@ -45,29 +39,29 @@ def _fmt_snapshot(s) -> str:
     )
 
 
+def _run_one(asst: Assistant, text: str) -> dict | None:
+    rec = asst.ask(text, source="keyboard")
+    if isinstance(rec, dict) and rec.get("ai_eligible"):
+        kind = QueryKind(rec.get("kind") or QueryKind.UNKNOWN.value)
+        rec = asst.ask_ai(text, kind, source="keyboard", extra=rec)
+    return rec
+
+
 def main(argv: list[str] | None = None) -> int:
     cfg_mod.fix_console_encoding()
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sim", action="store_true", help="强制用模拟遥测")
     ap.add_argument("--no-play", action="store_true", help="不发声")
-    ap.add_argument("--pack", default=None, help="覆盖语音包路径")
     ap.add_argument("--config", default=None, help="配置文件路径")
     ap.add_argument("--once", default=None, help="只问一句就退出")
-    ap.add_argument("--gap-ms", type=int, default=60, help="拼装片段之间的静音毫秒")
     args = ap.parse_args(argv)
 
     cfg = cfg_mod.load(args.config)
     print("=" * 74)
-    print("  iRacing 语音问答助手 · 键盘控制台")
+    print("  iRacing 小小领航员 · 键盘控制台")
     print("=" * 74)
-    try:
-        asst = Assistant(cfg, no_play=args.no_play, gap_ms=args.gap_ms,
-                         force_sim=args.sim, pack_dir=args.pack)
-    except FileNotFoundError as exc:
-        print(f"✗ 语音包读不到：{exc}")
-        print("  用 --pack 指到 build/pack/Mandarin-CNTW-Xusheng_Chen 也可以")
-        return 2
+    asst = Assistant(cfg, no_play=args.no_play, force_sim=args.sim)
     try:
         for line in asst.info_lines():
             print(line)
@@ -76,12 +70,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"遥测 provider = {cfg['telemetry']['provider']}"
               f"{'（强制 sim）' if args.sim else ''}  →  {type(asst.tel).__name__}")
         print(f"播放后端 = {asst.player.backend}")
-        print("输入问题后回车；:snap 看快照，:pack 看语音包，:q 退出")
+        print("输入问题后回车；:snap 看快照，:q 退出")
         print()
 
         if args.once:
             print(f"> {args.once}")
-            asst.ask(args.once)
+            _run_one(asst, args.once)
             return 0
 
         while True:
@@ -97,18 +91,7 @@ def main(argv: list[str] | None = None) -> int:
             if line == ":snap":
                 print(_fmt_snapshot(asst.snapshot()))
                 continue
-            if line == ":pack":
-                print(f"  {asst.stats}")
-                continue
-            if line.startswith(":msgid"):
-                parts = line.split()
-                if len(parts) < 2:
-                    print("  用法：:msgid SPCC_YELOUT")
-                    continue
-                if not asst.play_msgid(parts[1]):
-                    print(f"  ✗ 语音包里没有 {parts[1]}")
-                continue
-            asst.ask(line)
+            _run_one(asst, line)
 
         print(f"结束。本次问答 {len(asst.history)} 条，日志写在 {asst.qa_log}")
         return 0

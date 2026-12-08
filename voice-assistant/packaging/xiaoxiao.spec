@@ -14,7 +14,6 @@ VA = pathlib.Path(SPECPATH).resolve().parent          # voice-assistant/
 
 datas = [
     (str(VA / "app" / "static"), "app/static"),       # 界面（HTML/JS）
-    (str(VA / "intents_examples.yaml"), "."),         # 内置短语库（exe 旁那份优先）
     (str(VA / "VERSION"), "."),
 ]
 
@@ -44,19 +43,22 @@ datas += _collect_license_datas(("pyirsdk",))
 
 hiddenimports = [
     # 都是运行时才 import 的，PyInstaller 静态分析看不到
-    "app.server", "src.config", "src.engine", "src.voicepack", "src.phrase_match",
-    "src.listener", "src.telemetry", "src.router", "src.numbers", "src.player",
-    "src.intents", "tools.asr_models", "tools.audio_io",
+    "app.server", "src.config", "src.engine", "src.phrase_match",
+    "src.listener", "src.telemetry", "src.numbers", "src.player",
+    "src.query_class", "src.ai_pipeline", "src.llm_engine", "src.tts_engine",
+    "src.race_context", "src.answer_checks", "src.ai_learn", "src.ai_constants",
+    "src.http_transport", "src.car_control", "src.command_match",
+    "src.segments", "src.segment_rules",
+    "tools.asr_models", "tools.audio_io",
     "irsdk", "yaml",
     "src.wheel", "sdl2", "sdl2dll",
-    "src.telemetry_answers", "src.question_forms",
-    "sounddevice", "sherpa_onnx", "pypinyin", "opencc",
+    "sounddevice", "sherpa_onnx", "opencc",
     # 原生窗口（WebView2）
     "app.desktop", "webview", "webview.platforms.edgechromium", "clr", "pythonnet",
 ]
 
 binaries = []
-for pkg in ("sherpa_onnx", "sounddevice", "opencc", "pypinyin",
+for pkg in ("sherpa_onnx", "sounddevice", "opencc",
             "webview", "pythonnet", "clr_loader", "sdl2", "sdl2dll"):
     d, b, h = collect_all(pkg)
     datas += d

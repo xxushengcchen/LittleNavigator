@@ -1,151 +1,71 @@
 # ============================================================================
-#  iRacing 语音问答助手 · 配置文件
-# ----------------------------------------------------------------------------
-#  方案：PTT 提问 → 本地识别 → 意图路由 → 直接播放语音包里对应 msgId 的音频
-#  （早期那份 answers_library.yaml 片段拼装体系已废弃，不要参考）
+#  iRacing 小小领航员 · 配置示例
 # ============================================================================
 
-version: 2
+version: 3
 
-# ---------------------------------------------------------------------------
-#  语音包 —— 回答素材的唯一来源
-# ---------------------------------------------------------------------------
-voice_pack:
-  # 主包（发行版为 16 kHz / 16-bit；24 kHz 母带见 DEVELOPMENT.md）。
-  # 开发时指向 build/pack（v2.0.0 工作副本）；游戏里装好 v2.0.0 之后
-  # 改成 "D:/iRacing/sound/spcc/Mandarin-CNTW-Xusheng_Chen" 即可。
-  dir: "../build/pack/Mandarin-CNTW-Xusheng_Chen"
-  # 助手专用补充素材（「还剩」「圈」这类拼装连接件，用同一音色合成）
-  extra_dir: "../build/assistant-extra"
-  # 同一 msgId 有多条变体时，冷却期内的变体不再抽中
-  # 冷却长度 = min(变体数 - 2, cooldown)
-  cooldown: 4
-  # 冷却状态落盘位置 —— 跨场次保持连续，重启不会重置
-  state_file: "./state/cooldown.json"
-
-# ---------------------------------------------------------------------------
-#  遥测
-# ---------------------------------------------------------------------------
 telemetry:
-  provider: irsdk          # irsdk | sim（sim 用内置假数据，方便无游戏时调逻辑）
+  provider: irsdk          # irsdk | sim
   poll_hz: 60
-  # 正赛发车前 CPU 本来就满载，采集线程别抢资源
   thread_priority: below_normal
   ring_buffer:
-    keep_laps: 20          # 保留最近多少圈的样本，用于算派生量
-  # 走势窗口：用最近多少秒的数据判断「追近 / 拉开」
+    keep_laps: 20
   trend_window_s: 6.0
 
-# ---------------------------------------------------------------------------
-#  语音输入（里程碑 3）
-# ---------------------------------------------------------------------------
 asr:
-  # 本地识别模型，候选见 tools/asr_models.py。
-  # 2026-10-12 对比测试（378 条测试音频 × 3 档噪声）：
-  #   sense-voice    正例命中 ~99%，松键出字 25ms，RTF 0.016，载入 0.6s  ← 采用
-  #   zipformer-ctc  正例命中 ~99%，松键出字 34ms，RTF 0.021，载入 1.9s
-  #   streaming-zip  正例命中 ~82%，有 11% 空转写，淘汰
   model: sense-voice
+  models_dir: "../models"
   num_threads: 4
 
 ptt:
-  # 对讲键：右 Ctrl。也可以写 "RCONTROL" / "MOUSE5"（鼠标侧键）等，见 src/listener.py
   vk: 0xA3
   poll_ms: 10
-  min_hold_ms: 250          # 短于这个时长当误触
+  min_hold_ms: 250
   max_hold_s: 8.0
-  input_device: null        # null = 系统默认麦克风；用 --list-devices 查序号
+  input_device: null
 
-# ---------------------------------------------------------------------------
-#  意图层
-# ---------------------------------------------------------------------------
-intent:
-  l1_keyword:
-    # 短语库（受限模糊匹配）是主路径；L1 关键词只兜底。
-    # 想彻底「绝不猜」就关掉它：关掉后对不上短语库一律拒绝。
-    enabled: true
-    note: "键盘输入：短语库命中优先，L1 兜底。语音输入见下面的 voice_strict"
-  # 语音输入严格模式：只认短语库，L1 完全不参与（绝不猜）。
-  # 实测 14 条越界句里 L1 兜底会漏收 1 条，开车场景不值得冒这个险。
-  voice_strict: true
-  l2_embedding:
-    enabled: false         # 先不做：依赖太重（需要 torch），且与正赛抢 CPU
-    model: "paraphrase-multilingual-MiniLM-L12-v2"
-    threshold: 0.55
-  l3_llm:
-    enabled: false         # 先纯本地跑，靠未命中日志决定要不要接
-    provider: volc_ark
-    base_url: "https://ark.cn-beijing.volces.com/api/v3"
-    api_key: ""
-    model: "doubao-seed-1-6-flash-250828"
-    temperature: 0
-    max_tokens: 24
-    timeout_s: 1.5
-  miss_log:
-    enabled: true
-    path: "./logs/intent_miss.jsonl"
-
-# ---------------------------------------------------------------------------
-#  播放
-# ---------------------------------------------------------------------------
 playback:
-  enabled: true            # false = 只打印不发声，方便无音频设备时调逻辑
-  device: null             # null = 系统默认输出设备
+  enabled: true
+  device: null
   volume: 1.0
 
-# ---------------------------------------------------------------------------
-#  防音频回环 —— 最危险的坑：播出的声音被麦克风收回去会形成「自己问自己答」
-# ---------------------------------------------------------------------------
 audio_guard:
-  ptt_only: true                 # 只在按住 PTT 期间收音
-  mute_mic_while_playing: true   # 播报期间静麦
+  ptt_only: true
+  mute_mic_while_playing: true
 
-# ---------------------------------------------------------------------------
-#  日志
-# ---------------------------------------------------------------------------
 logging:
   level: info
   dir: "./logs"
-  # 每次问答都记录：问法 / 命中意图 / 命中路径 / msgId / 变体 / 延迟
   qa_log: "./logs/qa.jsonl"
+  miss_log: "./logs/intent_miss.jsonl"
 
-# ---------------------------------------------------------------------------
-#  AI 比赛工程师（可选，默认关闭）
-# ---------------------------------------------------------------------------
-#  密钥不要写在这里（本文件随安装包分发）：写 config.local.yaml，
-#  或设环境变量 LITTLE_NAVIGATOR_AI_KEY。
-#  timeout_s 硬上限 3.0、tts.timeout_s 硬上限 2.5，调大无效。
+car_control:
+  enabled: false
+  verify: true
+
 ai:
   enabled: false
-  mode: "whitelist"            # whitelist | analysis_key | full | all
-  global_stop_local: true      # all 档：本地问答语音全部停掉，只走 AI（文字仍进 Overlay）
-  thinking_mode: "off"         # off=关闭思考（默认最快）；low=最低思考强度
-  base_url: ""                 # OpenAI 兼容接口，如 https://api.deepseek.com
+  thinking_mode: "off"
+  provider: "custom"
+  base_url: ""
   model: ""
   timeout_s: 3.0
-  # 等待语音：请求模型前先播一句「稍等我一下」（素材缺失时自动跳过）
-  ack:
-    enabled: true
-  # 意图仲裁（v1.5.5）：本地意图分数低/接近时，让 AI 只从候选意图里选一个，
-  # 再由本地规则回答遥测（AI 不接触遥测数值）。未配置 AI 时不生效。
-  disambiguate:
-    enabled: true
-    timeout_s: 1.0             # 0.3–3.0 秒，必须远短于回答预算
-    min_confidence: 0.6        # 0–1，低于它视为没判出来
+  max_tokens: 300
+  max_answer_chars: 60
+  rate_limit_per_min: 6
   tts:
-    adapter: "off"             # off | local | doubao | openai
+    adapter: "local"       # local | doubao | openai | off
     timeout_s: 2.5
+    num_threads: 4
+    speed: 1.0
 
-# ---------------------------------------------------------------------------
-#  Overlay 第二窗口（可选，默认关闭）
-# ---------------------------------------------------------------------------
 overlay:
   enabled: false
-  opacity: 0.85                # 0.2–1.0
-  corner: "top-right"          # top-left | top-right | bottom-left | bottom-right
-  margin: 24                   # 0–400 像素
-  width: 720                   # 480–1200
-  height: 200                  # 140–400
+  opacity: 0.85
+  corner: "top-right"
+  margin: 24
+  width: 720
+  height: 200
   toggle_key: "Ctrl+Alt+O"
-  x: null                      # 绝对坐标；null=按 corner+margin 排
+  x: null
   y: null

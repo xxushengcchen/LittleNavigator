@@ -7,21 +7,20 @@
     python -m app.server --no-browser   # 不自动开浏览器
 
 接口一览（全部 JSON，UTF-8）：
-    GET  /api/state                 状态快照（连接/PTT/语音包/遥测/最近问答）
+    GET  /api/state                 状态快照（连接/PTT/AI/TTS/遥测/最近问答）
     GET  /api/overlay               游戏内 Overlay：配置摘要 + 实时识别/回答
     POST /api/overlay/toggle        运行时显示/隐藏 Overlay（不改配置）
     POST /api/overlay/layout_mode   进入/退出布局模式（拖动/缩放）
     POST /api/overlay/layout        运行时移动/缩放并写回配置
     GET  /overlay                   游戏内 Overlay 页面（无边框透明窗口用）
-    GET  /api/log?limit=50          问答记录 + 未识别清单
+    GET  /api/log?limit=50          问答记录 + 未成功清单
     GET  /api/stats                 本场统计
-    GET  /api/knowledge             知识库：意图 / 问法分布 / 字段 / 链路 / 可疑样本
     GET  /api/devices               音频设备清单
-    POST /api/ask   {text, play}    解析一句（可选真播）
-    POST /api/play  {msgId}         试听某条消息
+    POST /api/ask   {text, play}    预检或执行一句
     POST /api/listen {running}      开/关 PTT 监听
     POST /api/ptt/simulate {seconds} 模拟按住 PTT（真录音真识别）
     POST /api/config {patch}        改设定（写 config.local.yaml）
+    POST /api/ai/tts/test {text?}   试听语音合成
 """
 from __future__ import annotations
 
@@ -225,72 +224,28 @@ class Service:
 
         def on_result(text: str, meta: dict) -> None:
             rec = self.asst.ask(text, source="voice", extra=meta)
-            rec = self._maybe_disambiguate(rec, text, "voice", meta)
             self.last_ask = rec
             self._maybe_ai(rec, text, source="voice")
 
-        def on_analysis(text: str, meta: dict) -> None:
-            """分析键：跳过规则层，直接走 AI（安全类仍会被挡）。"""
-            from src.query_class import classify
-            kind = classify(text, None)
-            rec = self.asst.ask_ai(text, kind, None, False,
-                                   source="analysis", extra=meta)
-            self.last_ask = rec
-
-        ai_key = (self.cfg.get("ai", {}) or {}).get("analysis_key") or {}
-        analysis_vk = ai_key.get("vk") if isinstance(ai_key, dict) else None
         self.listener = PttListener(self.asr, self.cfg, on_result,
-                                    is_busy=lambda: self.asst.busy, out=self.log,
-                                    analysis_vk=analysis_vk,
-                                    on_analysis_result=on_analysis)
+                                    is_busy=lambda: self.asst.busy, out=self.log)
         self.listener.start()
         self.listener_err = None
         return {"running": True}
 
     def _maybe_ai(self, rec: dict, text: str, *, source: str) -> dict:
-        """规则层答不上、且档位允许时，转 AI 路径。
-
-        规则层答得上时 `ai_eligible` 为 False，压根不会进这里——
-        「规则优先」这条不靠调用方自觉，靠 ask() 返回的标志。
-        """
+        """本地预检放行后，锁外转交 AI 比赛工程师 + TTS 合成播报。"""
         if not rec.get("ai_eligible"):
             return rec
         try:
             from src.query_class import QueryKind
             kind = QueryKind(rec.get("kind") or QueryKind.UNKNOWN.value)
-            ai_rec = self.asst.ask_ai(text, kind, rec.get("intent"), False,
-                                      source=source, extra=rec)
-            # 规则层的拒绝记录已经在 miss_log 里，这里只补 AI 结果供界面看
+            ai_rec = self.asst.ask_ai(text, kind, source=source, extra=rec)
             self.last_ask = ai_rec
             return ai_rec
         except Exception as exc:       # noqa: BLE001
             self.log.write(f"AI 转交失败：{exc}\n")
             return rec
-
-    def _maybe_disambiguate(self, rec: dict, text: str, source: str,
-                            extra: dict | None) -> dict:
-        """v1.5.5：规则层低置信度时，在锁外让 AI 只做意图选择。
-
-        `Assistant.ask()` 已经释放了操作锁，这一步才发网络请求；选中的
-        意图再回填给 `Assistant.ask(forced_intent=...)`，由本地规则回答
-        遥测。AI 不接触遥测数值，也不直接生成答案。
-        """
-        request = rec.get("ai_disambiguate")
-        if not isinstance(request, dict):
-            return rec
-        candidates = request.get("candidates") or []
-        judged = self.asst.judge_intent(text, candidates)
-        meta = dict(extra or {})
-        meta["ai_disambiguate"] = request
-        meta["ai_disambiguate_intent"] = judged
-        if judged:
-            out = self.asst.ask(text, source=source, extra=meta,
-                                forced_intent=judged)
-        else:
-            out = self.asst.ask(text, source=source, extra=meta,
-                                allow_disambiguate=False, force_refuse=True)
-        self.last_ask = out
-        return out
 
     def stop_listener(self) -> dict:
         with self.listener_lock:
@@ -347,7 +302,6 @@ class Service:
     def state(self) -> dict:
         from src.wheel import binding_label
         snap = self.asst.snapshot()
-        info = self.asst.pack_info()
         listener_stats = dict(self.listener.stats) if self.listener else None
         return {
             "now": time.strftime("%H:%M:%S"),
@@ -363,7 +317,7 @@ class Service:
                 "error": self.listener_err or (self.listener.error if self.listener else None),
                 "vk": f"0x{resolve_vk(self.cfg.get('ptt', {}).get('vk', 0xA3)):02X}",
                 "binding": self.cfg['ptt'].get('binding'),
-                "binding_label": binding_label(self.cfg['ptt'].get('binding'),resolve_vk(self.cfg['ptt']['vk'])),
+                "binding_label": binding_label(self.cfg['ptt'].get('binding'), resolve_vk(self.cfg['ptt']['vk'])),
                 "min_hold_ms": self.cfg.get("ptt", {}).get("min_hold_ms", 250),
                 "stats": listener_stats,
                 "last": (self.listener.last if self.listener else None),
@@ -373,13 +327,11 @@ class Service:
                 "loaded": self.asr is not None,
                 "load_sec": round(getattr(self.asr, "load_sec", 0.0), 2) if self.asr else None,
             },
-            "pack": info,
+            "tts": self.asst.tts_status(),
             "car_control": self.asst.car_control_status(),
             "ai": {**self.asst.ai_status(),
                    "last_text": (self.last_ask or {}).get("ai_text"),
-                   "last_source": (self.last_ask or {}).get("ai_source"),
-                   "analysis_key_bound": bool(
-                       (self.cfg.get("ai", {}) or {}).get("analysis_key"))},
+                   "last_source": (self.last_ask or {}).get("ai_source")},
             "last": self.last_ask or (self.asst.history[-1] if self.asst.history else None),
             "overlay": self.overlay_state(),
             "config": self.asst.config_view(),
@@ -622,42 +574,21 @@ class Service:
     # ---------------------------------------------------------------- 问答
     def ask(self, text: str, play: bool = False) -> dict:
         with self.lock:
-            tr = self.asst.explain(text, strict=False)
+            tr = self.asst.explain(text)
             if play:
                 rec = self.asst.ask(text)
-                rec = self._maybe_disambiguate(rec, text, "keyboard", None)
                 self.last_ask = rec
                 rec = self._maybe_ai(rec, text, source="keyboard")
                 tr["playback"] = rec
-                # 实测问题：调试台先跑 explain() 只做意图识别，
-                # 而 explain() 不知道改车指令会抢在路由之前被 command_match 截获，
-                # 于是「加1.5升油」预览显示 query_fuel，实际执行却是改车加油。
-                # 预览与执行必须同源——把实际结果里的分类覆盖回去。
                 if rec.get("kind") == "operation":
                     tr.update({
-                        "intent": rec.get("intent"),
                         "kind": rec.get("kind"),
                         "cc_action": rec.get("cc_action"),
-                        "note": "这句话是改车指令，不经过意图路由",
+                        "note": "这句话是进站控制指令，不经过大模型",
                     })
             else:
-                # 不执行时，也按真实顺序判断一次是否改车，
-                # 让「试听」看到的就是会发生的事。
-                cc = self.asst.peek_car_command(text)
-                if cc is not None:
-                    tr.update({"intent": None, "kind": "operation",
-                               "cc_action": cc,
-                               "note": "这句话是改车指令，不经过意图路由"})
-                else:
-                    # 普通问答也给出与执行一致的分类，避免预览/执行口径不同
-                    tr["kind"] = classify(text, tr.get("intent")).value
                 self.last_ask = {"q": text, "trace": tr}
             return tr
-
-    def play(self, msg_id: str) -> dict:
-        with self.lock:
-            ok = self.asst.play_msgid(msg_id)
-            return {"ok": ok, "msgId": msg_id}
 
     # ---------------------------------------------------------------- 日志与统计
     @staticmethod
@@ -706,21 +637,20 @@ class Service:
             return {"ok": False, "error": "AI 未配置或未启用"}
         return self.asst.ai.client.test_connection()
 
-    def ai_tts_test(self) -> dict:
-        """测试语音合成：合成一句，**真的播出来**，报告是否出声。
-
-        v1.5.2 修的问题：原先只调 `TtsEngine.test()`，它合成成功就返回
-        `ok: true`，但音频字节被丢掉了——界面显示「合成成功」，扬声器一声
-        没有。测试按钮必须验证整条链路，所以这里自己拿音频交给
-        `assistant.player.play_bytes()`。
-        """
-        pipeline = getattr(self.asst, "ai", None)
-        tts = getattr(pipeline, "tts", None) if pipeline is not None else None
+    def ai_tts_test(self, text: str | None = None) -> dict:
+        """测试语音合成：合成一句并真的播放出来，报告是否出声。"""
+        tts = getattr(self.asst, "tts", None)
         if tts is None:
-            return {"ok": False, "played": False, "error": "语音合成未配置"}
+            pipeline = getattr(self.asst, "ai", None)
+            tts = getattr(pipeline, "tts", None) if pipeline is not None else None
+        if tts is None:
+            return {"ok": False, "played": False, "error": "语音合成未配置或已关闭"}
+        sample = (text or "").strip() or "注意，前方二号弯黄旗，左侧已清空。"
+        if len(sample) > 120:
+            raise ValueError("试听文本最长 120 字")
         started = time.monotonic()
         try:
-            audio = tts.synth("测试语音合成。")
+            audio = tts.synth(sample)
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "played": False, "bytes": 0,
                     "latency_ms": round((time.monotonic() - started) * 1000),
@@ -741,7 +671,7 @@ class Service:
                     "latency_ms": latency_ms,
                     "error": f"播放失败：{exc}"[:200]}
         return {"ok": True, "played": True, "bytes": len(audio or b""),
-                "latency_ms": latency_ms}
+                "latency_ms": latency_ms, "text": sample}
 
     def ai_review(self) -> dict:
         """赛后复盘：列出本场走过模型的问答。"""
@@ -807,7 +737,7 @@ class Service:
         note = out_dir / f"环境-{stamp}.txt"
         note.write_text("\n".join([
             f"导出时间：{datetime.datetime.now().isoformat(timespec='seconds')}",
-            f"语音包：{self.asst.pack_info()}",
+            f"语音合成：{self.asst.tts_status()}",
             # config_view 里的 ai 段走 ai_config_view()，只含 api_key_set 布尔，
             # 不含密钥明文——日志导出会随 bug 反馈外发，必须挡在这里。
             f"配置：{self.asst.config_view()}",
@@ -827,19 +757,28 @@ class Service:
         qa = self._tail_jsonl(self.qa_log, 1000)
         miss = self._tail_jsonl(self.miss_log, 1000)
         layers: dict[str, int] = {}
-        latency = [r["first_audio_ms"] for r in qa if r.get("ok") and r.get("first_audio_ms") is not None]
-        buckets = [0, 0, 0, 0]          # ≤250 / 250–350 / 350–700 / >700
+        latency = []
+        for r in qa:
+            if not r.get("ok"):
+                continue
+            val = r.get("ai_latency_ms")
+            if val is None:
+                val = r.get("first_audio_ms")
+            if isinstance(val, (int, float)):
+                latency.append(float(val))
+        buckets = [0, 0, 0, 0]          # ≤1000 / 1000–2000 / 2000–3000 / >3000 ms
         for v in latency:
-            if v <= 250:
+            if v <= 1000:
                 buckets[0] += 1
-            elif v <= 350:
+            elif v <= 2000:
                 buckets[1] += 1
-            elif v <= 700:
+            elif v <= 3000:
                 buckets[2] += 1
             else:
                 buckets[3] += 1
         for r in qa:
-            layers[r.get("layer", "?")] = layers.get(r.get("layer", "?"), 0) + 1
+            layer = r.get("layer") or ("ai_model" if r.get("ai_text") else "?")
+            layers[layer] = layers.get(layer, 0) + 1
         miss_counter: collections.Counter = collections.Counter()
         for r in miss:
             q = (r.get("q") or "").strip()
@@ -847,23 +786,12 @@ class Service:
                 miss_counter[q] += 1
         return {
             "total": len(qa), "miss": sum(not r.get("ok", True) for r in qa),
+            "avg_latency_ms": round(sum(latency) / len(latency), 1) if latency else None,
             "avg_first_audio_ms": round(sum(latency) / len(latency), 1) if latency else None,
             "buckets": buckets,
             "layers": layers,
             "top_miss": miss_counter.most_common(12),
         }
-
-    def knowledge(self) -> dict:
-        """知识库页面数据：问法库、意图路由与遥测字段的只读视图。
-
-        全部由 src/knowledge.py 现算，不读日志、不调模型、不改配置。
-        结果在 knowledge 内部缓存 30 秒；词库文件改动后自动失效。
-        """
-        from src import knowledge as kb
-
-        data = kb.build()
-        data["app_version"] = app_version()
-        return data
 
     # ---------------------------------------------------------------- 设定
     def devices(self) -> dict:
@@ -884,33 +812,23 @@ class Service:
 
     def configure(self, patch: dict) -> dict:
         """写 config.local.yaml（覆盖层）并尽力热生效。"""
-        allowed = {"intent": {"voice_strict", "l1_keyword"}, "asr": {"model", "num_threads"},
+        allowed = {"asr": {"model", "num_threads"},
                    "car_control": {"enabled", "verify"},
-                   "ai": {"enabled", "mode", "provider", "base_url", "model",
+                   "ai": {"enabled", "provider", "base_url", "model",
                           "api_key", "timeout_s", "max_tokens",
                           "max_answer_chars", "rate_limit_per_min",
-                          "analysis_key", "whitelist_intents", "tts", "ack",
-                          # v1.5.5：AI 意图仲裁（只判意图，不改回答数值）
-                          "disambiguate",
-                          # v1.5.2：全局停止本地播报 + 思考模式
-                          "global_stop_local", "thinking_mode"},
+                          "tts", "thinking_mode"},
                    "ptt": {"vk", "binding", "min_hold_ms", "max_hold_s", "poll_ms", "input_device"},
                    "playback": {"enabled", "volume", "device"},
                    "overlay": {"enabled", "opacity", "corner", "margin",
                                "width", "height", "toggle_key",
-                               # v1.5.2：绝对坐标（布局模式写回）
-                               "x", "y"},
-                   "voice_pack": {"cooldown"}}
+                               "x", "y"}}
         if not isinstance(patch, dict):
             raise ValueError("patch 必须为配置对象")
         for section, values in patch.items():
             if section not in allowed or not isinstance(values, dict) or set(values) - allowed[section]:
                 raise ValueError(f"不支持的配置项：{section}")
-        for section, key, keys in [("intent", "l1_keyword", {"enabled"}),
-                                   ("ai", "ack", {"enabled"}),
-                                   ("ai", "disambiguate", {"enabled", "timeout_s",
-                                                           "min_confidence"}),
-                                   ("ai", "tts", {"adapter", "base_url", "api_key",
+        for section, key, keys in [("ai", "tts", {"adapter", "base_url", "api_key",
                                                   "model", "voice", "speaker",
                                                   "resource_id", "format",
                                                   "sample_rate", "timeout_s",
@@ -1005,26 +923,8 @@ class Service:
         switched = {}
         with self.asst._operation_lock:
             self.asst.apply_live(live)
-            self.asst.picker.cooldown = self.cfg["voice_pack"]["cooldown"]
-            # 与正在执行的改车互斥，避免热重载关闭其 SDK 连接。
             if "ai" in patch or "car_control" in patch:
                 switched = self.asst.reload_switchables(self.cfg)
-
-        # 审计 R04：分析键只在监听器构造时快照一次，运行中改绑/解除
-        # 以前必须手动重启监听。listener 已有热更新入口，这里接上；
-        # 保存失败/监听未运行都不影响配置本身已落盘。
-        analysis_key_error = None
-        if "ai" in patch and isinstance(patch.get("ai"), dict) \
-                and "analysis_key" in patch["ai"]:
-            listener = self.listener
-            if listener is not None and getattr(listener, "running", False):
-                try:
-                    value = ((patch["ai"].get("analysis_key") or {}).get("vk")
-                             if isinstance(patch["ai"].get("analysis_key"), dict)
-                             else None)
-                    listener.apply_analysis_key(value)
-                except Exception as exc:      # noqa: BLE001
-                    analysis_key_error = f"分析键热更新失败：{exc}"[:200]
 
         needs_restart = []
         if "asr" in patch:
@@ -1033,11 +933,8 @@ class Service:
         if result and result.get("error"):
             return {"ok": True, "saved": str(local), "error": result["error"],
                     "restart_hint": [], "applied": switched}
-        result = {"ok": True, "saved": str(local), "restart_hint": needs_restart,
-                  "applied": switched}
-        if analysis_key_error:
-            result["error"] = analysis_key_error
-        return result
+        return {"ok": True, "saved": str(local), "restart_hint": needs_restart,
+                "applied": switched}
 
 
 # ---------------------------------------------------------------------- HTTP
@@ -1182,8 +1079,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._method_not_allowed("POST")
             elif u.path == "/api/stats":
                 self._json(self.service.stats())
-            elif u.path == "/api/knowledge":
-                self._json(self.service.knowledge())
             elif u.path == "/api/devices":
                 self._json(self.service.devices())
             elif u.path == '/api/wheels':
@@ -1243,8 +1138,6 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self._json(self.service.ask(
                     text, play=bool(self._strict_bool(body, "play", False))))
-            elif u.path == "/api/play":
-                self._json(self.service.play(str(body.get("msgId") or "")))
             elif u.path == "/api/listen":
                 # 缺字段以前被 bool(None) 当成 False，一次手误就把监听关了；
                 # 字符串 "false" 又被当成 True。这里要求显式真布尔（S08）。
@@ -1292,8 +1185,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(self.service.configure(body.get("patch") or {}))
             elif u.path == "/api/ai/test":
                 self._json(self.service.ai_test())
-            elif u.path == "/api/ai/tts/test":
-                self._json(self.service.ai_tts_test())
+            elif u.path in ("/api/ai/tts/test", "/api/tts/test"):
+                raw_text = body.get("text")
+                if raw_text is not None and not isinstance(raw_text, str):
+                    raise ValueError("text 必须是字符串")
+                self._json(self.service.ai_tts_test(raw_text))
             elif u.path == "/api/ai/review/mark":
                 self._json(self.service.ai_review_mark(
                     str(body.get("id") or ""), body.get("verdict") or ""))

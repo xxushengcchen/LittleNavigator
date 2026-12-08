@@ -58,24 +58,6 @@ class F06SavedUrlGuardTests(unittest.TestCase):
         self.assertIn("地址还没保存", js)
 
 
-class AudioSpecTests(unittest.TestCase):
-    def test_audit_defaults_to_shipped_24k(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location(
-            "audit_offline", ROOT / "voice-assistant" / "tools" / "audit_offline.py")
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        self.assertEqual(mod.AUDIO_RATE, 24000)
-        self.assertEqual(mod.format_errors(24000, 2, 1), [])
-        self.assertTrue(mod.format_errors(16000, 2, 1))
-        self.assertEqual(mod.format_errors(16000, 2, 1, mod.SLIM_RATE), [])
-
-    def test_development_doc_matches_shipped_spec(self):
-        doc = (ROOT / "DEVELOPMENT.md").read_text(encoding="utf-8")
-        self.assertIn("当前发行 24 kHz", doc)
-        self.assertIn("--expect-rate 16000", doc)
-
-
 class A10HypotheticalTests(unittest.TestCase):
     def test_hypothetical_numbers_are_treated_as_premises(self):
         from src.answer_checks import check_numbers

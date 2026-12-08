@@ -259,27 +259,6 @@ print('OK')
             self.assertIn("OK", r.stdout)
 
 
-class Q12AudioContractTests(unittest.TestCase):
-    def test_offline_audit_enforces_16k_16bit_mono(self):
-        # 审计复审：随包实际是 24 kHz（官方 1015 源），文档一度写「发行 16k」
-        # 导致审计必红。现在默认按实际发行规格 24k 校验，16k 是可选瘦身路径。
-        code = f"""
-import sys
-sys.path.insert(0, r"{TOOLS}")
-import audit_offline as m
-assert m.AUDIO_RATE == 24000 and m.AUDIO_BITS == 16
-assert m.SLIM_RATE == 16000
-assert m.format_errors(24000, 2, 1) == []
-assert m.format_errors(16000, 2, 1), '默认规格下 16k 必须报错'
-assert m.format_errors(16000, 2, 1, m.SLIM_RATE) == [], '显式 16k 检查应通过'
-assert m.format_errors(24000, 1, 1), '8bit 必须报错'
-assert m.format_errors(24000, 2, 2), '立体声必须报错'
-print('OK')
-"""
-        r = run([PY, "-c", code], ROOT)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-
-
 class Q15DistReadmeTests(unittest.TestCase):
     def test_generated_readme_has_no_removed_behaviour(self):
         code = f"""
@@ -289,6 +268,8 @@ import build_dist
 text = build_dist.readme()
 assert '右上角 × 退出' not in text, '旧的右上角关闭说法仍在'
 assert '压低游戏音量' not in text, '已删除的 duck 功能仍在说明里'
+assert '知识库' not in text, '已删除的知识库仍在说明里'
+assert 'intents_examples.yaml' not in text, '已删除的短语库仍在说明里'
 assert '托盘' in text
 print('OK')
 """
@@ -389,7 +370,7 @@ import build_dist
 from pathlib import Path
 text = (Path(r"{PKG.parent}") / 'config.yaml').read_text(encoding='utf-8')
 out, warnings = build_dist.sanitize_release_config(text)
-assert 'sk-' not in out.split('api_key:')[1].splitlines()[0]
+assert 'sk-' not in out
 print('OK')
 """
         r = run([PY, "-c", code], PKG)
@@ -415,22 +396,13 @@ class Q21LicenseTests(unittest.TestCase):
 
 
 class Q13Q14InstallerTests(unittest.TestCase):
-    def test_user_editable_phrase_file_survives_upgrade_and_uninstall(self):
+    def test_slim_installer_excludes_removed_voicepack_and_phrase_library(self):
         iss = (PKG / "installer.iss").read_text(encoding="utf-8")
-        self.assertIn("intents_examples.yaml", iss)
-        self.assertIn("onlyifdoesntexist", iss)
-        # Inno Setup 没有 uninsnofile 这个 flag；想表达「卸载不删除」必须用
-        # uninsneveruninstall，否则 ISCC 直接编译失败（v1.6.3 构建时踩到）。
-        self.assertIn("uninsneveruninstall", iss)
+        self.assertNotIn("gamespotter", iss)
+        self.assertNotIn("CopySpotterPack", iss)
+        self.assertNotIn("intents_examples.yaml", iss)
         self.assertNotIn("uninsnofile", iss)
-
-    def test_installer_can_sync_spotter_pack_into_game_dir(self):
-        iss = (PKG / "installer.iss").read_text(encoding="utf-8")
-        self.assertIn('Name: "gamespotter"', iss)
-        self.assertIn("spcc", iss)
-        self.assertIn("iRacing", iss)
-        self.assertIn("xcopy", iss.lower())
-        self.assertIn("CurStepChanged", iss)
+        self.assertIn("installed-mode", iss)
 
 
 class Q03Q06GateTests(unittest.TestCase):

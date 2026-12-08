@@ -105,57 +105,19 @@ class AiResult:
                 "evidence": self.evidence}
 
 
-def should_engage(kind: QueryKind, mode: str, rule_ok: bool,
+def should_engage(kind: QueryKind, mode: str = "all", rule_ok: bool = False,
                   intent: str | None = None,
                   whitelist: list[str] | None = None) -> bool:
-    """档位矩阵：这句话该不该交给模型。
+    """安全边界判定：这句话该不该交给模型。
 
-    SAFETY 与 OPERATION 任何档位都不放行，但原因不同：
-      · SAFETY   红线，能做但不做（不解释处罚、不聊比赛外的事）
-      · OPERATION 能力边界，软件根本做不到（纯只读，无写接口）
-    两者的**用户可见结果一样**（不调模型、给固定话术），
-    但话术不同——见 engine.ask() 按 kind 选 msgId。
-
-    | 分类      | full | analysis_key | whitelist | all |
-    |-----------|------|--------------|-----------|-----|
-    | SAFETY    |  否  |      否      |    否     | 否  |
-    | OPERATION |  否  |      否      |    否     | 否  |
-    | ANALYSIS  |  是  |      是      |    是     | 是  |
-    | KNOWN(ok) |  否  |      否      |    否     | 是  |
-    | KNOWN(x)  |  是  |      否      | 仅白名单  | 是  |
-    | UNKNOWN   |  是  |      否      |    否     | 是  |
-
-    analysis_key 档位下「按住分析键」是用户显式动作，此时 ANALYSIS 仍放行；
-    KNOWN/UNKNOWN 不放行——没听懂就照实说没听懂，比花 3 秒猜更好。
-
-    all 档是 v1.5.1 的「全部交给 AI」：规则层答得上也交给模型（引擎在
-    播放规则答案之前就转交，见 engine.ask），只把 SAFETY/OPERATION 两条
-    红线留在本地。KNOWN(ok) 也要放行——这正是「全量接管」与 full 的区别。
-
-    OPERATION 尤其不能放给模型：软件不执行只是没帮上忙，
-    模型给出「前翼调软两格」这种建议，在 200km/h 的弯里照做是要出事的。
+    本地预录语音包体系已移除，所有正常赛场问答统一交由 AI 工程师处理；
+    仅保留两条不可逾越的本地硬红线：
+      · SAFETY    红线，不解释处罚、不聊比赛外的事
+      · OPERATION 能力边界，车辆/进站操作走确定性本地控制，绝不经模型
     """
     if kind is QueryKind.SAFETY or kind is QueryKind.OPERATION:
         return False
-
-    # 全量接管档：除上面两条红线外一律交给模型，规则层答案只当兜底素材。
-    if mode == "all":
-        return True
-
-    if kind is QueryKind.ANALYSIS:
-        return True
-
-    if kind is QueryKind.KNOWN:
-        if rule_ok:
-            return False
-        if mode == "full":
-            return True
-        if mode == "whitelist":
-            return intent in (whitelist or [])
-        return False          # analysis_key
-
-    # UNKNOWN
-    return mode == "full"
+    return True
 
 
 class RateGate:
@@ -199,24 +161,22 @@ class AiPipeline:
 
     def __init__(self, cfg: dict, store: LearnStore | None = None, out=None,
                  player=None, snapshot_provider=None, on_live=None,
-                 on_cancel=None):
+                 on_cancel=None, tts: TtsEngine | None = None):
         import sys
 
         self.cfg = cfg
         self.out = out or sys.stdout
         ai = (cfg or {}).get("ai", {}) or {}
-        self.mode = ai.get("mode") or "whitelist"
-        self.whitelist = list(ai.get("whitelist_intents") or [])
+        self.mode = "all"
+        self.whitelist: list[str] = []
         self.max_answer_chars = const.clamp_int(
             ai.get("max_answer_chars", const.MAX_ANSWER_CHARS_HARD),
             const.MAX_ANSWER_CHARS_HARD, "ai.max_answer_chars")
         self.max_input_tokens = const.MAX_INPUT_TOKENS_HARD
-        self.rate_limit_per_min = ai.get("rate_limit_per_min",
-                                         6)
+        self.rate_limit_per_min = ai.get("rate_limit_per_min", 6)
         self.rate_gate = RateGate(self.rate_limit_per_min)
         self.breaker = AdaptiveBreaker()
         self.store = store
-        # 思考开关（v1.5.2）：配置层已校验 off/low；这里兜一层防坏值。
         self.thinking_mode = (ai.get("thinking_mode")
                               if ai.get("thinking_mode") in ("off", "low")
                               else "off")
@@ -230,21 +190,24 @@ class AiPipeline:
                 max_tokens=ai.get("max_tokens", const.MAX_OUTPUT_TOKENS_HARD),
                 thinking_mode=self.thinking_mode)
 
-        self.tts: TtsEngine | None = None
-        tts_cfg = dict(ai.get("tts") or {})
-        adapter = tts_cfg.get("adapter") or "off"
-        if adapter != "off":
-            if adapter == "local":
-                from . import config as cfg_mod
-                if (cfg or {}).get("_root"):
-                    tts_cfg["_root"] = cfg["_root"]
-                asr_models_dir = ((cfg or {}).get("asr") or {}).get("models_dir")
-                if asr_models_dir:
-                    tts_cfg["_models_dir"] = str(cfg_mod.resolve(cfg, asr_models_dir))
-            try:
-                self.tts = TtsEngine(adapter, tts_cfg)
-            except ValueError:
-                self.tts = None
+        if tts is not None:
+            self.tts: TtsEngine | None = tts
+        else:
+            self.tts = None
+            tts_cfg = dict(ai.get("tts") or {})
+            adapter = tts_cfg.get("adapter") or "off"
+            if adapter != "off":
+                if adapter == "local":
+                    from . import config as cfg_mod
+                    if (cfg or {}).get("_root"):
+                        tts_cfg["_root"] = cfg["_root"]
+                    asr_models_dir = ((cfg or {}).get("asr") or {}).get("models_dir")
+                    if asr_models_dir:
+                        tts_cfg["_models_dir"] = str(cfg_mod.resolve(cfg, asr_models_dir))
+                try:
+                    self.tts = TtsEngine(adapter, tts_cfg)
+                except ValueError:
+                    self.tts = None
         # 生成出来的音频得有地方去。原先 synth() 的返回值被直接丢弃，
         # 结果「TTS 成功」却什么都没播出来（实测确认）。
         self.player = player

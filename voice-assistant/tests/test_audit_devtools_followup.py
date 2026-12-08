@@ -126,14 +126,6 @@ class DevToolsFollowupTests(unittest.TestCase):
             command.append(str(directory))
         return subprocess.run(command, cwd=VA, env=env, capture_output=True, timeout=30)
 
-    def test_library_reaches_final_result_in_ascii_and_gbk(self):
-        for encoding in ("ascii:strict", "gbk:strict"):
-            with self.subTest(encoding=encoding):
-                result = self.run_worker("library", encoding=encoding)
-                self.assertEqual(result.returncode, 0, result.stderr.decode("ascii", "replace"))
-                self.assertNotIn(b"UnicodeEncodeError", result.stderr)
-                self.assertIn(b"[5]", result.stdout)
-
     def test_wheel_selftest_creates_missing_report_parent(self):
         state = {"pressed": False, "closed": False, "detached": False}
         wheel = types.SimpleNamespace(error=None,

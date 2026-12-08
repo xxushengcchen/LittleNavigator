@@ -205,10 +205,6 @@ class OverlayConfigureTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         root = pathlib.Path(self.tmp.name)
         base = config.load()
-        for section in ("voice_pack",):
-            for key, value in list(base[section].items()):
-                if isinstance(value, str) and not pathlib.Path(value).is_absolute():
-                    base[section][key] = str(config.resolve(base, value))
         (root / "config.yaml").write_text(
             yaml.safe_dump(base, allow_unicode=True, sort_keys=False),
             encoding="utf-8")
@@ -414,28 +410,18 @@ class OverlayStaticContractTests(unittest.TestCase):
 
 
 class AiPanelFrontendContractTests(unittest.TestCase):
-    """v1.5.1 补丁：AI 页必须暴露 all 档、等待语音开关、透明度 20% 口径。"""
+    """前端契约：AI 页保留 Overlay 透明度 20% 下限，并已移除旧档位与等待语音。"""
 
     SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "app" / "static" / "app.js"
 
     def read(self):
         return self.SCRIPT.read_text(encoding="utf-8")
 
-    def test_response_mode_has_all_option(self):
+    def test_removed_legacy_controls_absent(self):
         js = self.read()
-        self.assertIn('id="ira-ai-mode"', js)
-        self.assertIn('value="all"', js)
-        self.assertIn("全部交给 AI", js)
-        # 说明必须讲清边界：安全/处罚/改车仍本地、要配语音合成。
-        self.assertIn("安全、处罚、改车仍走本地规则", js)
-        self.assertIn("需配好语音合成才听得到回答", js)
-
-    def test_ack_switch_backfills_and_saves(self):
-        js = self.read()
-        self.assertIn('id="ira-ack-on"', js)
-        self.assertIn("ack_enabled", js)
-        self.assertIn("ack: { enabled:", js)
-        self.assertIn("等待语音", js)
+        self.assertNotIn('id="ira-ai-mode"', js)
+        self.assertNotIn('id="ira-ack-on"', js)
+        self.assertIn("renderTtsPanel", js)
 
     def test_overlay_opacity_lower_bound_is_20_percent(self):
         js = self.read()
