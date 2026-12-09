@@ -1,0 +1,299 @@
+"""下载并校验本地离线 ZipVoice-Distill (sherpa-onnx) 语音合成模型。
+
+默认拉取官方开源发布包：
+  1. sherpa-onnx-zipvoice-distill-int8-zh-en-emilia.tar.bz2
+     （含 encoder.int8.onnx、decoder.int8.onnx、tokens.txt、lexicon.txt、espeak-ng-data/）
+  2. vocos_24khz.onnx（24 kHz 神经声码器）
+
+用法：
+  python -m tools.download_tts_model
+  python -m tools.download_tts_model --check
+  python -m tools.download_tts_model --dest path/to/models/tts
+  python -m tools.download_tts_model --mirror https://ghfast.top/
+"""
+from __future__ import annotations
+
+import argparse
+import pathlib
+import shutil
+import sys
+import tarfile
+import urllib.error
+import urllib.request
+import wave
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+ZIPVOICE_URL = (
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
+    "tts-models/sherpa-onnx-zipvoice-distill-int8-zh-en-emilia.tar.bz2"
+)
+VOCODER_URL = (
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
+    "vocoder-models/vocos_24khz.onnx"
+)
+
+_CORE_FILES = (
+    "encoder.int8.onnx",
+    "decoder.int8.onnx",
+    "vocos_24khz.onnx",
+    "tokens.txt",
+    "lexicon.txt",
+)
+
+
+def _apply_mirror(url: str, mirror: str) -> str:
+    m = (mirror or "").strip()
+    if not m:
+        return url
+    if not m.endswith("/"):
+        m += "/"
+    return m + url
+
+
+def _download_file(url: str, dest: pathlib.Path, label: str) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "LittleNavigator-TTS-Downloader/1.0"},
+    )
+    print(f"[下载] {label}\n       {url}", flush=True)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            total = int(resp.headers.get("Content-Length") or 0)
+            downloaded = 0
+            last_pct = -10
+            with tmp.open("wb") as fh:
+                while True:
+                    chunk = resp.read(256 * 1024)
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    downloaded += len(chunk)
+                    if total > 0:
+                        pct = int(downloaded * 100 / total)
+                        if pct >= last_pct + 10 or downloaded == total:
+                            last_pct = pct
+                            mb = downloaded / (1024 * 1024)
+                            tmb = total / (1024 * 1024)
+                            print(f"       进度：{pct:3d}% ({mb:.1f} / {tmb:.1f} MiB)", flush=True)
+        tmp.replace(dest)
+    except Exception:
+        if tmp.exists():
+            tmp.unlink(missing_ok=True)
+        raise
+
+
+def _safe_extract_tar_bz2(archive: pathlib.Path, dest_dir: pathlib.Path) -> list[str]:
+    """安全解压 tar.bz2，自动剥离顶层单一文件夹，并拒绝路径穿越与符号链接。"""
+    dest_resolved = dest_dir.resolve()
+    extracted: list[str] = []
+    with tarfile.open(archive, "r:bz2") as tf:
+        members = tf.getmembers()
+        # 判断是否全部成员共享同一个顶层目录
+        top_names = {
+            pathlib.PurePosixPath(m.name).parts[0]
+            for m in members
+            if m.name and not m.name.startswith("/") and pathlib.PurePosixPath(m.name).parts
+        }
+        strip_top = len(top_names) == 1
+        for m in members:
+            if m.issym() or m.islnk() or m.isdev():
+                continue
+            parts = pathlib.PurePosixPath(m.name).parts
+            if not parts or any(p in ("..", "") for p in parts) or m.name.startswith("/"):
+                continue
+            rel_parts = parts[1:] if strip_top else parts
+            if not rel_parts:
+                continue
+            target = (dest_dir / pathlib.Path(*rel_parts)).resolve()
+            if dest_resolved not in target.parents and target != dest_resolved:
+                continue
+            if m.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+            elif m.isfile():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                src = tf.extractfile(m)
+                if src is None:
+                    continue
+                with src, target.open("wb") as out:
+                    shutil.copyfileobj(src, out, length=256 * 1024)
+                extracted.append(str(pathlib.Path(*rel_parts)))
+    return extracted
+
+
+def _has_core_weights(dest_dir: pathlib.Path) -> bool:
+    return (
+        all((dest_dir / name).is_file() for name in _CORE_FILES)
+        and (dest_dir / "espeak-ng-data").is_dir()
+    )
+
+
+def _check_status(dest_dir: pathlib.Path) -> tuple[bool, str]:
+    """纯标准库校验模型目录完整性，不依赖 numpy/sherpa_onnx。"""
+    if not dest_dir.is_dir():
+        return False, f"本地 TTS 模型目录不存在：{dest_dir}"
+    missing: list[str] = []
+    enc = next((n for n in ("encoder.int8.onnx", "encoder.onnx") if (dest_dir / n).is_file()), None)
+    dec = next((n for n in ("decoder.int8.onnx", "decoder.onnx") if (dest_dir / n).is_file()), None)
+    voc = next((n for n in ("vocos_24khz.onnx", "vocoder.onnx") if (dest_dir / n).is_file()), None)
+    if not enc:
+        missing.append("encoder.int8.onnx")
+    if not dec:
+        missing.append("decoder.int8.onnx")
+    if not voc:
+        missing.append("vocos_24khz.onnx")
+    for name in ("tokens.txt", "lexicon.txt"):
+        if not (dest_dir / name).is_file():
+            missing.append(name)
+    if not (dest_dir / "espeak-ng-data").is_dir():
+        missing.append("espeak-ng-data/")
+    pw = dest_dir / "prompt.wav"
+    pt = dest_dir / "prompt.txt"
+    if not pw.is_file():
+        missing.append("prompt.wav")
+    prompt_text = pt.read_text(encoding="utf-8").strip() if pt.is_file() else ""
+    if not prompt_text:
+        missing.append("prompt.txt")
+    if missing:
+        return False, "本地 TTS 模型不完整，缺少：" + "、".join(missing)
+    return True, (
+        f"就绪：{dest_dir}\n"
+        f"  encoder : {enc}\n"
+        f"  decoder : {dec}\n"
+        f"  vocoder : {voc}\n"
+        f"  prompt  : prompt.wav ({prompt_text[:28]})"
+    )
+
+
+def _trim_wav(src: pathlib.Path, dst: pathlib.Path, max_seconds: float) -> None:
+    """将参考 WAV 安全裁剪到指定秒数（16-bit PCM）。"""
+    with wave.open(str(src), "rb") as wf:
+        params = wf.getparams()
+        n = min(wf.getnframes(), int(wf.getframerate() * max_seconds))
+        raw = wf.readframes(n)
+    with wave.open(str(dst), "wb") as out:
+        out.setparams(params)
+        out.writeframes(raw)
+
+
+def _init_default_prompt(dest_dir: pathlib.Path, *, force: bool = False) -> bool:
+    """若缺少 prompt.wav/prompt.txt，则从自带 test_wavs 初始化精简 2.8s 播音女声参考。
+
+    将参考音频控制在 ~2.8 秒（而非完整 6.8 秒）可将 ZipVoice CPU 合成延迟降低约 55%–80%，
+    同时避免超短句在高语速下触发 prompt_feat_len 保护。
+    """
+    pw = dest_dir / "prompt.wav"
+    pt = dest_dir / "prompt.txt"
+    if not force and pw.is_file() and pt.is_file() and pt.read_text(encoding="utf-8").strip():
+        return False
+    test_dir = dest_dir / "test_wavs"
+    news_wav = test_dir / "news-female.wav"
+    if news_wav.is_file():
+        _trim_wav(news_wav, pw, 2.80)
+        pt.write_text("各位村民，大家新年好！\n", encoding="utf-8")
+        print(
+            "[初始化] 已使用精简 2.8s 默认播音女声生成 prompt.wav / prompt.txt"
+            "（建议自定义人声同样控制在 3–5 秒以获得最低延迟）",
+            flush=True,
+        )
+        return True
+    manifest = test_dir / "prompt.txt"
+    if not manifest.is_file():
+        return False
+    entries: dict[str, str] = {}
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or " " not in line:
+            continue
+        fname, text = line.split(" ", 1)
+        entries[fname.strip()] = text.strip()
+    for candidate in ("news-female-2.wav", "leijun-1.wav"):
+        src_wav = test_dir / candidate
+        if src_wav.is_file() and entries.get(candidate):
+            shutil.copy2(src_wav, pw)
+            pt.write_text(entries[candidate] + "\n", encoding="utf-8")
+            print(f"[初始化] 已使用自带参考音色 {candidate} 生成 prompt.wav / prompt.txt", flush=True)
+            return True
+    return False
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="下载并校验本地 ZipVoice-Distill TTS 模型")
+    parser.add_argument(
+        "--dest",
+        default=str(ROOT / "models" / "tts"),
+        help="目标模型目录（默认 voice-assistant/models/tts）",
+    )
+    parser.add_argument(
+        "--mirror",
+        default="",
+        help="可选 GitHub 下载加速前缀（例如 https://ghfast.top/）",
+    )
+    parser.add_argument("--force", action="store_true", help="即使文件已存在也强制重新下载")
+    parser.add_argument("--check", action="store_true", help="仅检查模型完整性，不下载")
+    parser.add_argument("--keep-archive", action="store_true", help="保留原始 tar.bz2 压缩包")
+    parser.add_argument("--no-default-prompt", action="store_true", help="不自动初始化默认参考音色")
+    args = parser.parse_args(argv)
+
+    dest_dir = pathlib.Path(args.dest).expanduser().resolve()
+    if args.check:
+        ok, msg = _check_status(dest_dir)
+        print(msg)
+        return 0 if ok else 1
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+
+    need_zipvoice = args.force or not (
+        (dest_dir / "encoder.int8.onnx").is_file()
+        and (dest_dir / "decoder.int8.onnx").is_file()
+        and (dest_dir / "tokens.txt").is_file()
+        and (dest_dir / "lexicon.txt").is_file()
+        and (dest_dir / "espeak-ng-data").is_dir()
+    )
+    if need_zipvoice:
+        archive = dest_dir / "sherpa-onnx-zipvoice-distill-int8-zh-en-emilia.tar.bz2"
+        url = _apply_mirror(ZIPVOICE_URL, args.mirror)
+        try:
+            _download_file(url, archive, "ZipVoice-Distill int8 (zh-en-emilia)")
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            print(f"[失败] 下载 ZipVoice 模型失败：{exc}", file=sys.stderr)
+            return 2
+        print(f"[解压] 正在解压到 {dest_dir} ...", flush=True)
+        files = _safe_extract_tar_bz2(archive, dest_dir)
+        print(f"[完成] 解压了 {len(files)} 个文件", flush=True)
+        if not args.keep_archive:
+            archive.unlink(missing_ok=True)
+    else:
+        print(f"[跳过] ZipVoice 核心权重已存在于 {dest_dir}", flush=True)
+
+    vocoder_path = dest_dir / "vocos_24khz.onnx"
+    if args.force or not vocoder_path.is_file():
+        url = _apply_mirror(VOCODER_URL, args.mirror)
+        try:
+            _download_file(url, vocoder_path, "Vocos 24kHz 声码器")
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            print(f"[失败] 下载声码器失败：{exc}", file=sys.stderr)
+            return 2
+    else:
+        print(f"[跳过] 声码器已存在：{vocoder_path}", flush=True)
+
+    if not args.no_default_prompt:
+        _init_default_prompt(dest_dir)
+
+    ok, msg = _check_status(dest_dir)
+    print("\n" + msg)
+    if not ok and _has_core_weights(dest_dir):
+        print(
+            "\n提示：核心模型已下载完整，只需放入 3–8 秒清晰的领航员参考音频：\n"
+            f"  1) 16-bit PCM WAV：{dest_dir / 'prompt.wav'}\n"
+            f"  2) 对应准确逐字稿：{dest_dir / 'prompt.txt'}"
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

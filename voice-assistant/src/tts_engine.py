@@ -42,8 +42,8 @@ _MIN_AUDIO_BYTES = 512
 # 本地 ZipVoice-Distill 峰值防削波上限，避免转 int16 时出现爆音/削波
 _LOCAL_MAX_PEAK = 0.92
 
-# 孤立英文赛车口令在中文句尾易被 espeak-ng 切出怪异重音，
-# 在本地 ZipVoice 发声前规整为更自然的中文读法；保留 P1/Box Box/PB/SR 等顺口术语。
+# 孤立英文赛车口令与缩写在使用中文词表的 ZipVoice 中会被静音跳过或读出怪异重音，
+# 在本地 ZipVoice 发声前统一规整为自然流畅的中文赛车口语。
 _LOCAL_TEXT_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bclear\s+left\b", re.IGNORECASE), "左侧已清空"),
     (re.compile(r"\bclear\s+right\b", re.IGNORECASE), "右侧已清空"),
@@ -51,13 +51,35 @@ _LOCAL_TEXT_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\byellow\s+flag\b", re.IGNORECASE), "黄旗"),
     (re.compile(r"\bblue\s+flag\b", re.IGNORECASE), "蓝旗"),
     (re.compile(r"\bwhite\s+flag\b", re.IGNORECASE), "白旗"),
+    (re.compile(r"\bgreen\s+flag\b", re.IGNORECASE), "绿旗"),
+    (re.compile(r"\bblack\s+flag\b", re.IGNORECASE), "黑旗"),
+    (re.compile(r"\bred\s+flag\b", re.IGNORECASE), "红旗"),
     (re.compile(r"\bcheckered\s+flag\b", re.IGNORECASE), "格子旗"),
     (re.compile(r"\bmeatball\s+flag\b", re.IGNORECASE), "肉丸旗"),
     (re.compile(r"\bslow\s+down\b", re.IGNORECASE), "减速罚时"),
     (re.compile(r"\bcar\s+left\b", re.IGNORECASE), "左边有车"),
     (re.compile(r"\bcar\s+right\b", re.IGNORECASE), "右边有车"),
     (re.compile(r"\bthree\s+wide\b", re.IGNORECASE), "三车并排"),
+    (re.compile(r"\bbox\s+box\b", re.IGNORECASE), "进站"),
+    (re.compile(r"\bsafety\s+car\b", re.IGNORECASE), "安全车"),
+    (re.compile(r"\bbrake\s+bias\b", re.IGNORECASE), "刹车平衡"),
+    (re.compile(r"\bvsc\b", re.IGNORECASE), "虚拟安全车"),
+    (re.compile(r"\bsc\b", re.IGNORECASE), "安全车"),
+    (re.compile(r"\bdrs\b", re.IGNORECASE), "减阻尾翼"),
+    (re.compile(r"\bers\b", re.IGNORECASE), "能量回收"),
+    (re.compile(r"\babs\b", re.IGNORECASE), "防抱死"),
+    (re.compile(r"\btc\b", re.IGNORECASE), "牵引力控制"),
+    (re.compile(r"\bbb\b", re.IGNORECASE), "刹车平衡"),
+    (re.compile(r"\bpb\b", re.IGNORECASE), "个人最快"),
+    (re.compile(r"\bsr\b", re.IGNORECASE), "安全分"),
+    (re.compile(r"\birating\b", re.IGNORECASE), "积分"),
+    (re.compile(r"\bdelta\b", re.IGNORECASE), "圈速差"),
+    (re.compile(r"\bpit\b", re.IGNORECASE), "进站"),
+    (re.compile(r"\bbox\b", re.IGNORECASE), "进站"),
 )
+
+_CN_DIGITS = "零一二三四五六七八九"
+_CN_SMALL_UNITS = ("", "十", "百", "千")
 
 # 进程内懒加载缓存：ZipVoice 冷加载约 0.5s，复用已加载实例可避免配置刷新后反复重载。
 _LOCAL_CACHE_LOCK = threading.Lock()
@@ -68,15 +90,174 @@ class TtsError(RuntimeError):
     """语音合成失败。调用方据此降级为「只显示文字」。"""
 
 
+def _section_to_cn(n: int) -> str:
+    """将 0..9999 转为中文读法（如 105 -> 一百零五，12 -> 十二）。"""
+    if n == 0:
+        return ""
+    if 10 <= n < 20:
+        return "十" + (_CN_DIGITS[n % 10] if n % 10 else "")
+    parts: list[str] = []
+    zero_pending = False
+    for pos in range(3, -1, -1):
+        d = (n // (10 ** pos)) % 10
+        if d == 0:
+            if parts:
+                zero_pending = True
+        else:
+            if zero_pending:
+                parts.append("零")
+                zero_pending = False
+            parts.append(_CN_DIGITS[d] + _CN_SMALL_UNITS[pos])
+    return "".join(parts)
+
+
+def _int_to_cn(n: int) -> str:
+    """将非负整数转为标准中文口语读法。"""
+    if n == 0:
+        return "零"
+    if n < 0:
+        return "负" + _int_to_cn(-n)
+    if n >= 100_000_000:
+        yi, rem = divmod(n, 100_000_000)
+        head = _int_to_cn(yi) + "亿"
+        if rem == 0:
+            return head
+        sep = "零" if rem < 10_000_000 else ""
+        return head + sep + _int_to_cn(rem)
+    if n >= 10_000:
+        wan, rem = divmod(n, 10_000)
+        head = _section_to_cn(wan) + "万"
+        if rem == 0:
+            return head
+        sep = "零" if rem < 1_000 else ""
+        tail = ("一" + _section_to_cn(rem)) if (10 <= rem < 20) else _section_to_cn(rem)
+        return head + sep + tail
+    return _section_to_cn(n)
+
+
+def _digits_to_cn(digits: str) -> str:
+    return "".join(_CN_DIGITS[int(ch)] for ch in digits if "0" <= ch <= "9")
+
+
+def _num_str_to_cn(raw: str) -> str:
+    """将阿拉伯数字（含正负号、小数点）转为中文读法，保证数值口径零误差。"""
+    s = raw.strip()
+    prefix = ""
+    if s.startswith("+"):
+        prefix = "加"
+        s = s[1:]
+    elif s.startswith("-"):
+        prefix = "负"
+        s = s[1:]
+    if "." in s:
+        int_part, frac_part = s.split(".", 1)
+        int_cn = _int_to_cn(int(int_part)) if int_part else "零"
+        frac_cn = _digits_to_cn(frac_part)
+        return f"{prefix}{int_cn}点{frac_cn}" if frac_cn else f"{prefix}{int_cn}"
+    return prefix + _int_to_cn(int(s))
+
+
 def normalize_local_tts_text(text: str) -> str:
-    """本地离线 TTS 发声前的轻量文本规整（不改写任何数字口径）。"""
+    """本地离线 ZipVoice 发声前的赛车中文口语化规整（不改写任何数值口径）。
+
+    ZipVoice 的中文词表（lexicon.txt）不包含阿拉伯数字和英文大写缩写，
+    直接输入会被静音跳过；这里将数字、小数、圈速、名次、单位与常见赛车缩写
+    转换为清晰自然的中文口语。
+    """
     out = (text or "").strip()
     if not out:
         return ""
+
+    # 1. 常见英文赛车口令与缩写
     for pattern, repl in _LOCAL_TEXT_REPLACEMENTS:
         out = pattern.sub(repl, out)
-    # 去掉重复词（如原文已写「黄旗 Yellow Flag」替换后变成「黄旗 黄旗」）
-    out = re.sub(r"(黄旗|蓝旗|白旗|格子旗|肉丸旗|已清空|左侧已清空|右侧已清空|左边有车|右边有车|三车并排)(?:\s*\1)+", r"\1", out)
+
+    # 2. 赛车编号（名次 P4 -> 第四、弯道 T3 -> 三号弯、赛段 S2 -> 第二赛段）
+    out = re.sub(
+        r"(?<![A-Za-z0-9])P(\d{1,2})(?![A-Za-z0-9])",
+        lambda m: f"第{_int_to_cn(int(m.group(1)))}",
+        out,
+        flags=re.IGNORECASE,
+    )
+    out = re.sub(
+        r"(?<![A-Za-z0-9])T(\d{1,2})(?![A-Za-z0-9])",
+        lambda m: f"{_int_to_cn(int(m.group(1)))}号弯",
+        out,
+        flags=re.IGNORECASE,
+    )
+    out = re.sub(
+        r"(?<![A-Za-z0-9])S([1-3])(?![A-Za-z0-9])",
+        lambda m: f"第{_int_to_cn(int(m.group(1)))}赛段",
+        out,
+        flags=re.IGNORECASE,
+    )
+
+    # 3. 圈速与倒计时（1:41.32 -> 一分四十一秒三二，1:05.08 -> 一分零五秒零八）
+    def _repl_laptime(m: re.Match[str]) -> str:
+        mins = int(m.group(1))
+        sec_str = m.group(2)
+        secs = int(sec_str)
+        frac = m.group(3)
+        sec_cn = (f"零{_int_to_cn(secs)}" if sec_str.startswith("0") and secs < 10 else _int_to_cn(secs))
+        return f"{_int_to_cn(mins)}分{sec_cn}秒{_digits_to_cn(frac)}"
+
+    out = re.sub(r"(?<!\d)(\d{1,2}):(\d{2})\.(\d{1,3})(?!\d)", _repl_laptime, out)
+
+    def _repl_clock(m: re.Match[str]) -> str:
+        mins = int(m.group(1))
+        sec_str = m.group(2)
+        secs = int(sec_str)
+        sec_cn = (f"零{_int_to_cn(secs)}" if sec_str.startswith("0") and secs < 10 else _int_to_cn(secs))
+        return f"{_int_to_cn(mins)}分{sec_cn}秒"
+
+    out = re.sub(r"(?<!\d)(\d{1,2}):(\d{2})(?!\d)", _repl_clock, out)
+
+    # 4. 百分比（85% -> 百分之八十五，-3.2% -> 负百分之三点二）
+    def _repl_pct(m: re.Match[str]) -> str:
+        raw = m.group(1)
+        if raw.startswith("-"):
+            return "负百分之" + _num_str_to_cn(raw[1:])
+        if raw.startswith("+"):
+            return "加百分之" + _num_str_to_cn(raw[1:])
+        return "百分之" + _num_str_to_cn(raw)
+
+    out = re.sub(r"([+-]?\d+(?:\.\d+)?)\s*%", _repl_pct, out)
+
+    # 5. 紧跟数字的计量单位
+    out = re.sub(r"km\s*/\s*h", "公里每小时", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bmph\b", "英里每小时", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bkpa\b", "千帕", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bpsi\b", "胎压", out, flags=re.IGNORECASE)
+    out = re.sub(r"\brpm\b", "转", out, flags=re.IGNORECASE)
+    out = re.sub(r"(?:℃|°\s*C|°)", "度", out, flags=re.IGNORECASE)
+    out = re.sub(r"(\d+(?:\.\d+)?)\s*ms(?![A-Za-z])", r"\1毫秒", out, flags=re.IGNORECASE)
+    out = re.sub(r"(\d+(?:\.\d+)?)\s*kg(?![A-Za-z])", r"\1公斤", out, flags=re.IGNORECASE)
+    out = re.sub(r"(\d+(?:\.\d+)?)\s*L(?![A-Za-z])", r"\1升", out, flags=re.IGNORECASE)
+    out = re.sub(r"(\d+(?:\.\d+)?)\s*s(?![A-Za-z])", r"\1秒", out, flags=re.IGNORECASE)
+    out = re.sub(r"(\d+(?:\.\d+)?)\s*m(?![A-Za-z])", r"\1米", out, flags=re.IGNORECASE)
+
+    # 6. 数值区间（3-5 / 3~5 / 3–5 -> 三到五）
+    out = re.sub(
+        r"(?<!\d)(\d+(?:\.\d+)?)\s*[-~–—]\s*(\d+(?:\.\d+)?)(?!\d)",
+        lambda m: f"{_num_str_to_cn(m.group(1))}到{_num_str_to_cn(m.group(2))}",
+        out,
+    )
+
+    # 7. 其余正负数、小数与整数
+    out = re.sub(
+        r"([+-]?\d+(?:\.\d+)?)",
+        lambda m: _num_str_to_cn(m.group(1)),
+        out,
+    )
+
+    # 8. 去掉重复词（如原文已写「黄旗 Yellow Flag」替换后变成「黄旗 黄旗」）
+    out = re.sub(
+        r"(黄旗|蓝旗|白旗|绿旗|黑旗|红旗|格子旗|肉丸旗|已清空|左侧已清空|右侧已清空|左边有车|右边有车|三车并排|进站|安全车|个人最快)(?:\s*\1)+",
+        r"\1",
+        out,
+    )
+    # 消除中文字符之间多余空格，保持播报连贯
+    out = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", out)
     out = re.sub(r"[ \t]{2,}", " ", out)
     return out.strip()
 
@@ -371,6 +552,10 @@ class TtsEngine:
         num_threads = int(self.config.get("num_threads") or 4)
         speed = float(self.config.get("speed") or 1.0)
         num_steps = int(self.config.get("num_steps") or 4)
+        # 实测 ZipVoice 在超短句（<=8 实字，如“已取消换胎。”）叠加 speed>1.0 时
+        # 容易出现尾字截断或 num_frames <= prompt_feat_len 返回空音频；短句自动封顶 1.0。
+        core_len = len(re.sub(r"[\s，。！？、；：,.!?;:]+", "", spoken))
+        eff_speed = min(speed, 1.0) if core_len <= 8 else speed
         try:
             tts, prompt_samples, prompt_sr, prompt_text = _get_cached_local_engine(
                 assets, num_threads)
@@ -380,9 +565,19 @@ class TtsEngine:
                     prompt_text=prompt_text,
                     prompt_samples=prompt_samples,
                     sample_rate=prompt_sr,
-                    speed=speed,
+                    speed=eff_speed,
                     num_steps=num_steps,
                 )
+                # 若参考音频较长且高语速触发空输出，自动降回 1.0 倍速兜底一次
+                if (audio is None or len(audio.samples) == 0) and eff_speed > 1.0:
+                    audio = tts.generate(
+                        spoken,
+                        prompt_text=prompt_text,
+                        prompt_samples=prompt_samples,
+                        sample_rate=prompt_sr,
+                        speed=1.0,
+                        num_steps=num_steps,
+                    )
         except TtsError:
             raise
         except Exception as exc:  # noqa: BLE001

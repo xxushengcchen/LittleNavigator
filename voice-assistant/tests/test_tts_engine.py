@@ -246,16 +246,68 @@ class LocalZipvoiceTtsTests(unittest.TestCase):
         from src.tts_engine import normalize_local_tts_text
         self.assertEqual(
             normalize_local_tts_text("前方黄旗 Yellow Flag，左侧清空 Clear！"),
-            "前方黄旗，左侧清空 已清空！",
+            "前方黄旗，左侧清空已清空！",
         )
         self.assertEqual(
             normalize_local_tts_text("前车 Box Box，刷新 PB，排在 P1"),
-            "前车 Box Box，刷新 PB，排在 P1",
+            "前车进站，刷新个人最快，排在第一",
         )
         self.assertEqual(
             normalize_local_tts_text("Clear Left，注意安全"),
             "左侧已清空，注意安全",
         )
+
+    def test_normalize_verbalizes_racing_numbers_laptimes_and_units(self):
+        from src.tts_engine import normalize_local_tts_text
+        self.assertEqual(
+            normalize_local_tts_text("当前油量 36.8 升，预计够跑 11.4 圈，剩 8 圈。"),
+            "当前油量三十六点八升，预计够跑十一点四圈，剩八圈。",
+        )
+        self.assertEqual(
+            normalize_local_tts_text("上一圈 1:41.32，比个人最快慢 0.18 秒，T3 丢了时间。"),
+            "上一圈一分四十一秒三二，比个人最快慢零点一八秒，三号弯丢了时间。",
+        )
+        self.assertEqual(
+            normalize_local_tts_text("目前 P4，距前三 2.6s，剩余 12:05，胎温 96℃，TC 保持。"),
+            "目前第四，距前三二点六秒，剩余十二分零五秒，胎温九十六度，牵引力控制保持。",
+        )
+        self.assertEqual(
+            normalize_local_tts_text("圈速差 -0.34s，电量 85%，预计 3-5 圈进站。"),
+            "圈速差负零点三四秒，电量百分之八十五，预计三到五圈进站。",
+        )
+        self.assertEqual(
+            normalize_local_tts_text("S2 慢了 1:05.08，油量 15L"),
+            "第二赛段慢了一分零五秒零八，油量十五升",
+        )
+
+    def test_local_synth_clamps_speed_for_short_text_and_retries_empty(self):
+        import tempfile
+        from types import SimpleNamespace
+        import numpy as np
+        from src import tts_engine
+
+        calls = []
+
+        class FakeOfflineTts:
+            def generate(self, text, **kwargs):
+                calls.append((text, kwargs.get("speed")))
+                if kwargs.get("speed", 1.0) > 1.0:
+                    return SimpleNamespace(samples=np.array([], dtype=np.float32), sample_rate=24000)
+                return SimpleNamespace(samples=np.full(2400, 0.2, dtype=np.float32), sample_rate=24000)
+
+        with tempfile.TemporaryDirectory() as td:
+            model_dir = self._make_model_dir(td)
+            tts_engine._LOCAL_CACHE.clear()
+            e = TtsEngine("local", {"model_dir": str(model_dir), "speed": 1.2, "num_steps": 4})
+            with patch("src.tts_engine._create_sherpa_zipvoice", return_value=FakeOfflineTts()):
+                # 短句（<=8字）直接按 speed=1.0 合成，不触发高语速截断
+                e.synth("已取消换胎。")
+                # 长句若高语速返回空样本，自动降回 1.0 重试一次
+                e.synth("当前油量三十六点八升，预计够跑十一点四圈，剩八圈完全够用。")
+            self.assertEqual(calls[0][1], 1.0)
+            self.assertEqual(calls[1][1], 1.2)
+            self.assertEqual(calls[2][1], 1.0)
+            tts_engine._LOCAL_CACHE.clear()
 
     def test_samples_to_wav_bytes_prevents_clipping(self):
         import io
