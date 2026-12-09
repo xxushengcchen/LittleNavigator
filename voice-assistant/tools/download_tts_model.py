@@ -34,6 +34,38 @@ VOCODER_URL = (
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
     "vocoder-models/vocos_24khz.onnx"
 )
+EN_LEXICON_URL = (
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
+    "tts-models/lexicon-en-us.txt"
+)
+
+# 精简赛车英文音标词典（去多余重音，避免中英衔接停顿）
+_RACING_LEXICON: dict[str, str] = {
+    "overcut": "o ʊ v ɚ k ʌ t",
+    "undercut": "ʌ n d ɚ k ʌ t",
+    "slipstream": "s l ɪ p s t ɹ i m",
+    "pb": "p i ː b i ː",
+    "tc": "t i ː s i ː",
+    "abs": "e ɪ b i ː ɛ s",
+    "drs": "d i ː ɑ ɹ ɛ s",
+    "sr": "ɛ s ɑ ɹ",
+    "gt3": "d ʒ i ː t i ː θ ɹ i ː",
+    "gt4": "d ʒ i ː t i ː f o ɹ",
+    "gtp": "d ʒ i ː t i ː p i ː",
+    "lmp2": "ɛ l ɛ m p i ː t u ː",
+    "iracing": "a ɪ ɹ e ɪ s ɪ ŋ",
+    "irating": "a ɪ ɹ e ɪ ɾ ɪ ŋ",
+    "p1": "p i ː w ʌ n",
+    "p2": "p i ː t u ː",
+    "p3": "p i ː θ ɹ i ː",
+    "p4": "p i ː f o ɹ",
+    "p5": "p i ː f a ɪ v",
+    "p6": "p i ː s ɪ k s",
+    "p7": "p i ː s ɛ v ə n",
+    "p8": "p i ː e ɪ t",
+    "p9": "p i ː n a ɪ n",
+    "p10": "p i ː t ɛ n",
+}
 
 _CORE_FILES = (
     "encoder.int8.onnx",
@@ -280,6 +312,23 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     else:
         print(f"[跳过] 声码器已存在：{vocoder_path}", flush=True)
+
+    en_lex_path = dest_dir / "lexicon-en-us.txt"
+    if args.force or not en_lex_path.is_file():
+        url = _apply_mirror(EN_LEXICON_URL, args.mirror)
+        try:
+            _download_file(url, en_lex_path, "英文音标词典 (lexicon-en-us.txt)")
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            print(f"[警告] 英文音标词典下载失败（不影响中文播报）：{exc}", file=sys.stderr)
+    else:
+        print(f"[跳过] 英文音标词典已存在：{en_lex_path}", flush=True)
+
+    racing_lex_path = dest_dir / "lexicon-racing.txt"
+    if args.force or not racing_lex_path.is_file():
+        lines = ["# Compact iRacing English lexicon (clean vowel length, no double-stress pause)"]
+        lines.extend(f"{k} || {v}" for k, v in sorted(_RACING_LEXICON.items()))
+        racing_lex_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print(f"[完成] 已写入赛车英文词典：{racing_lex_path}", flush=True)
 
     if not args.no_default_prompt:
         _init_default_prompt(dest_dir)

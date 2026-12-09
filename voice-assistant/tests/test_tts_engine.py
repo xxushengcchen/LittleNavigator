@@ -309,6 +309,62 @@ class LocalZipvoiceTtsTests(unittest.TestCase):
             self.assertEqual(calls[2][1], 1.0)
             tts_engine._LOCAL_CACHE.clear()
 
+    def test_normalize_keep_racing_english_preserves_terms_and_verbalizes_numbers(self):
+        from src.tts_engine import normalize_local_tts_text
+        self.assertEqual(
+            normalize_local_tts_text(
+                "上一圈 1:41.32，比 PB 慢 0.18s，目前 P4，把 TC 加一档直接 Overcut。",
+                keep_racing_english=True,
+            ),
+            "上一圈一分四十一秒三二，比 PB 慢零点一八秒，目前 P4，把 TC 加一档直接 Overcut。",
+        )
+
+    def test_team_radio_fx_produces_valid_wav_and_runs_when_enabled(self):
+        import io
+        import tempfile
+        import wave
+        from types import SimpleNamespace
+        import numpy as np
+        from src import tts_engine
+
+        # 直接测 WAV 处理器：返回合法 16-bit 单声道 WAV，并附带起止电台提示音（帧数变长）
+        t = np.linspace(0.0, 0.5, 12000, dtype=np.float32)
+        sine = 0.4 * np.sin(2.0 * np.pi * 800.0 * t)
+        dry_wav = tts_engine._samples_to_wav_bytes(sine, 24000)
+        radio_wav = tts_engine.apply_team_radio_wav(dry_wav)
+        with wave.open(io.BytesIO(radio_wav), "rb") as wf:
+            self.assertEqual(wf.getframerate(), 24000)
+            self.assertEqual(wf.getnchannels(), 1)
+            self.assertGreater(wf.getnframes(), 12000)
+
+        # 端到端测试 TtsEngine(radio_fx=True) + 多词典识别
+        with tempfile.TemporaryDirectory() as td:
+            model_dir = self._make_model_dir(td)
+            (model_dir / "lexicon-en-us.txt").write_text("overcut || o ʊ v ɚ k ʌ t\n", encoding="utf-8")
+            (model_dir / "lexicon-racing.txt").write_text("pb || p i ː b i ː\n", encoding="utf-8")
+            seen_assets = {}
+
+            class FakeOfflineTts:
+                def generate(self, text, **kwargs):
+                    seen_assets["text"] = text
+                    return SimpleNamespace(samples=sine, sample_rate=24000)
+
+            def fake_create(assets, num_threads):
+                seen_assets["lexicons"] = [p.name for p in assets["lexicons"]]
+                return FakeOfflineTts()
+
+            tts_engine._LOCAL_CACHE.clear()
+            e = TtsEngine("local", {"model_dir": str(model_dir), "radio_fx": True})
+            with patch("src.tts_engine._create_sherpa_zipvoice", side_effect=fake_create):
+                out_wav = e.synth("比 PB 慢 0.18s，直接 Overcut。")
+            self.assertEqual(seen_assets["lexicons"], ["lexicon.txt", "lexicon-en-us.txt", "lexicon-racing.txt"])
+            self.assertIn("PB", seen_assets["text"])
+            self.assertIn("Overcut", seen_assets["text"])
+            self.assertIn("零点一八秒", seen_assets["text"])
+            with wave.open(io.BytesIO(out_wav), "rb") as wf:
+                self.assertGreater(wf.getnframes(), 12000)
+            tts_engine._LOCAL_CACHE.clear()
+
     def test_samples_to_wav_bytes_prevents_clipping(self):
         import io
         import struct

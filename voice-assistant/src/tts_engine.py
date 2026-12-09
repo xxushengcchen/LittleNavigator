@@ -157,40 +157,55 @@ def _num_str_to_cn(raw: str) -> str:
     return prefix + _int_to_cn(int(s))
 
 
-def normalize_local_tts_text(text: str) -> str:
+def normalize_local_tts_text(text: str, *, keep_racing_english: bool = False) -> str:
     """本地离线 ZipVoice 发声前的赛车中文口语化规整（不改写任何数值口径）。
 
-    ZipVoice 的中文词表（lexicon.txt）不包含阿拉伯数字和英文大写缩写，
-    直接输入会被静音跳过；这里将数字、小数、圈速、名次、单位与常见赛车缩写
-    转换为清晰自然的中文口语。
+    - `keep_racing_english=False`（仅中文词表兜底）：把英文赛车口令与缩写转为自然中文，避免 OOV 静音跳过；
+    - `keep_racing_english=True`（已加载英文/赛车词典）：保留自然英文赛车术语（如 Overcut / PB / TC / P1），
+      仅将阿拉伯数字、小数、圈速、百分比与计量单位规整为标准中文口语。
     """
     out = (text or "").strip()
     if not out:
         return ""
 
-    # 1. 常见英文赛车口令与缩写
-    for pattern, repl in _LOCAL_TEXT_REPLACEMENTS:
-        out = pattern.sub(repl, out)
+    # 1. 常见英文赛车口令与缩写（仅在缺少英文词典时转中文，避免 OOV 吞词）
+    if not keep_racing_english:
+        for pattern, repl in _LOCAL_TEXT_REPLACEMENTS:
+            out = pattern.sub(repl, out)
 
-    # 2. 赛车编号（名次 P4 -> 第四、弯道 T3 -> 三号弯、赛段 S2 -> 第二赛段）
-    out = re.sub(
-        r"(?<![A-Za-z0-9])P(\d{1,2})(?![A-Za-z0-9])",
-        lambda m: f"第{_int_to_cn(int(m.group(1)))}",
-        out,
-        flags=re.IGNORECASE,
-    )
-    out = re.sub(
-        r"(?<![A-Za-z0-9])T(\d{1,2})(?![A-Za-z0-9])",
-        lambda m: f"{_int_to_cn(int(m.group(1)))}号弯",
-        out,
-        flags=re.IGNORECASE,
-    )
-    out = re.sub(
-        r"(?<![A-Za-z0-9])S([1-3])(?![A-Za-z0-9])",
-        lambda m: f"第{_int_to_cn(int(m.group(1)))}赛段",
-        out,
-        flags=re.IGNORECASE,
-    )
+        # 2. 赛车编号（名次 P4 -> 第四、弯道 T3 -> 三号弯、赛段 S2 -> 第二赛段）
+        out = re.sub(
+            r"(?<![A-Za-z0-9])P(\d{1,2})(?![A-Za-z0-9])",
+            lambda m: f"第{_int_to_cn(int(m.group(1)))}",
+            out,
+            flags=re.IGNORECASE,
+        )
+        out = re.sub(
+            r"(?<![A-Za-z0-9])T(\d{1,2})(?![A-Za-z0-9])",
+            lambda m: f"{_int_to_cn(int(m.group(1)))}号弯",
+            out,
+            flags=re.IGNORECASE,
+        )
+        out = re.sub(
+            r"(?<![A-Za-z0-9])S([1-3])(?![A-Za-z0-9])",
+            lambda m: f"第{_int_to_cn(int(m.group(1)))}赛段",
+            out,
+            flags=re.IGNORECASE,
+        )
+    else:
+        # 有英文词典时仅转换 T3 -> 三号弯 / S2 -> 第二赛段，保留 P1..P9 / GT3 / LMP2
+        out = re.sub(
+            r"(?<![A-Za-z0-9])T(\d{1,2})(?![A-Za-z0-9])",
+            lambda m: f"{_int_to_cn(int(m.group(1)))}号弯",
+            out,
+            flags=re.IGNORECASE,
+        )
+        out = re.sub(
+            r"(?<![A-Za-z0-9])S([1-3])(?![A-Za-z0-9])",
+            lambda m: f"第{_int_to_cn(int(m.group(1)))}赛段",
+            out,
+            flags=re.IGNORECASE,
+        )
 
     # 3. 圈速与倒计时（1:41.32 -> 一分四十一秒三二，1:05.08 -> 一分零五秒零八）
     def _repl_laptime(m: re.Match[str]) -> str:
@@ -238,14 +253,14 @@ def normalize_local_tts_text(text: str) -> str:
 
     # 6. 数值区间（3-5 / 3~5 / 3–5 -> 三到五）
     out = re.sub(
-        r"(?<!\d)(\d+(?:\.\d+)?)\s*[-~–—]\s*(\d+(?:\.\d+)?)(?!\d)",
+        r"(?<![A-Za-z0-9])(\d+(?:\.\d+)?)\s*[-~–—]\s*(\d+(?:\.\d+)?)(?![A-Za-z0-9])",
         lambda m: f"{_num_str_to_cn(m.group(1))}到{_num_str_to_cn(m.group(2))}",
         out,
     )
 
-    # 7. 其余正负数、小数与整数
+    # 7. 其余独立正负数、小数与整数（不破坏 P4 / GT3 / LMP2 里的编号）
     out = re.sub(
-        r"([+-]?\d+(?:\.\d+)?)",
+        r"(?<![A-Za-z0-9])([+-]?\d+(?:\.\d+)?)(?![A-Za-z0-9])",
         lambda m: _num_str_to_cn(m.group(1)),
         out,
     )
@@ -295,6 +310,89 @@ def _read_wav_mono_float32(path: pathlib.Path) -> tuple[list[float], int]:
     if data.size == 0:
         raise TtsError(f"本地参考音频为空：{path.name}")
     return data.tolist(), sr
+
+
+def apply_team_radio_fx(samples, sample_rate: int) -> np.ndarray:
+    """纯 NumPy 模拟车队无线电音效（Team Radio DSP，< 2 ms CPU、零新依赖）。
+
+    处理链路：
+      1. 320–3300 Hz 余弦过渡带通滤波 + 1.4–2.4 kHz 轻中频穿透增益（清晰穿出引擎声）；
+      2. 柔和 tanh 动态压缩/轻过载，模拟车队对讲机质感；
+      3. 极轻频带内底噪（-44 dBFS）+ 28 ms 起播电台提示音 + 35 ms 尾音静噪咔哒。
+    """
+    x = np.asarray(samples, dtype=np.float32).reshape(-1)
+    sr = int(sample_rate)
+    if x.size == 0 or sr <= 0:
+        return x
+
+    # 1. 频域平滑带通（320–3300 Hz）+ 1.4–2.4 kHz 穿透增益
+    n = x.size
+    freqs = np.fft.rfftfreq(n, d=1.0 / sr)
+    spec = np.fft.rfft(x)
+
+    # 高通滚降 180 -> 340 Hz，低通滚降 3100 -> 3600 Hz
+    hp = np.clip((freqs - 180.0) / 160.0, 0.0, 1.0)
+    hp = 0.5 - 0.5 * np.cos(np.pi * hp)
+    lp = np.clip((3600.0 - freqs) / 500.0, 0.0, 1.0)
+    lp = 0.5 - 0.5 * np.cos(np.pi * lp)
+    # 中频存在感微提（+2.5 dB @ ~1.9 kHz）
+    presence = 1.0 + 0.32 * np.exp(-0.5 * ((freqs - 1900.0) / 550.0) ** 2)
+    band = (hp * lp * presence).astype(np.float32)
+
+    y = np.fft.irfft(spec * band, n=n).astype(np.float32)
+
+    # 2. 柔和动态压缩 + 轻微无线电饱和
+    rms = float(np.sqrt(np.mean(y * y))) if y.size else 0.0
+    if rms > 1e-4:
+        y = y * (0.16 / rms)
+    drive = 1.45
+    y = np.tanh(y * drive) / np.tanh(drive)
+
+    # 3. 极轻带限无线电载波纹理（固定种子，确定性可复现）
+    rng = np.random.default_rng(2026)
+    noise = rng.standard_normal(n).astype(np.float32)
+    noise_bp = np.fft.irfft(np.fft.rfft(noise) * (hp * lp).astype(np.float32), n=n).astype(np.float32)
+    n_rms = float(np.sqrt(np.mean(noise_bp * noise_bp))) or 1.0
+    y = y + noise_bp * (0.006 / n_rms)
+
+    # 4. 起止车队电台 PTT 提示音（28 ms 轻巧短哔）+ 尾部 35 ms 静噪微咔哒
+    beep_len = max(1, int(sr * 0.028))
+    t_b = np.arange(beep_len, dtype=np.float32) / sr
+    env_b = np.sin(np.pi * np.linspace(0.0, 1.0, beep_len, dtype=np.float32)) ** 2
+    start_cue = (0.14 * env_b * np.sin(2.0 * np.pi * 1320.0 * t_b)).astype(np.float32)
+    gap = np.zeros(max(1, int(sr * 0.025)), dtype=np.float32)
+
+    tail_len = max(1, int(sr * 0.035))
+    tail_noise = rng.standard_normal(tail_len).astype(np.float32)
+    tail_env = np.linspace(1.0, 0.0, tail_len, dtype=np.float32) ** 1.8
+    end_cue = (0.045 * tail_env * tail_noise).astype(np.float32)
+
+    out = np.concatenate([start_cue, gap, y, gap, end_cue]).astype(np.float32)
+    peak = float(np.max(np.abs(out)))
+    if peak > 0.90:
+        out = out * (0.90 / peak)
+    return out
+
+
+def apply_team_radio_wav(wav_bytes: bytes) -> bytes:
+    """对 16-bit PCM WAV 字节叠加车队无线电音效；非 WAV 格式原样返回。"""
+    if len(wav_bytes) < 44 or wav_bytes[:4] != b"RIFF" or wav_bytes[8:12] != b"WAVE":
+        return wav_bytes
+    try:
+        with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
+            sr = wf.getframerate()
+            ch = wf.getnchannels()
+            width = wf.getsampwidth()
+            raw = wf.readframes(wf.getnframes())
+    except (OSError, wave.Error):
+        return wav_bytes
+    if width != 2 or not raw:
+        return wav_bytes
+    arr = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+    if ch > 1:
+        arr = arr.reshape(-1, ch).mean(axis=1).astype(np.float32)
+    processed = apply_team_radio_fx(arr, sr)
+    return _samples_to_wav_bytes(processed, sr, max_peak=0.90)
 
 
 def _samples_to_wav_bytes(samples, sample_rate: int,
@@ -363,6 +461,12 @@ def _resolve_local_assets(model_dir: pathlib.Path,
     if missing:
         raise TtsError("本地 TTS 模型不完整，缺少：" + "、".join(missing))
 
+    lexicons: list[pathlib.Path] = [lexicon]
+    for extra_name in ("lexicon-en-us.txt", "lexicon-racing.txt"):
+        extra_p = model_dir / extra_name
+        if extra_p.is_file():
+            lexicons.append(extra_p)
+
     return {
         "model_dir": model_dir,
         "encoder": encoder,
@@ -370,6 +474,8 @@ def _resolve_local_assets(model_dir: pathlib.Path,
         "vocoder": vocoder,
         "tokens": tokens,
         "lexicon": lexicon,
+        "lexicons": lexicons,
+        "has_en_lexicon": len(lexicons) > 1,
         "data_dir": data_dir,
         "prompt_wav": prompt_wav,
         "prompt_text": prompt_text,
@@ -386,6 +492,9 @@ def _create_sherpa_zipvoice(assets: dict, num_threads: int):
     if not hasattr(sherpa_onnx, "OfflineTtsZipvoiceModelConfig"):
         raise TtsError("当前 sherpa-onnx 版本过旧，不支持 ZipVoice，请升级至 >=1.13.6")
 
+    lexicons = assets.get("lexicons") or [assets["lexicon"]]
+    lexicon_arg = ",".join(str(p) for p in lexicons)
+
     cfg = sherpa_onnx.OfflineTtsConfig(
         model=sherpa_onnx.OfflineTtsModelConfig(
             zipvoice=sherpa_onnx.OfflineTtsZipvoiceModelConfig(
@@ -394,7 +503,7 @@ def _create_sherpa_zipvoice(assets: dict, num_threads: int):
                 decoder=str(assets["decoder"]),
                 vocoder=str(assets["vocoder"]),
                 data_dir=str(assets["data_dir"]),
-                lexicon=str(assets["lexicon"]),
+                lexicon=lexicon_arg,
                 feat_scale=0.1,
                 t_shift=0.5,
                 target_rms=0.1,
@@ -414,10 +523,12 @@ def _get_cached_local_engine(assets: dict, num_threads: int):
     pw: pathlib.Path = assets["prompt_wav"]
     enc: pathlib.Path = assets["encoder"]
     dec: pathlib.Path = assets["decoder"]
+    lex_sig = tuple((str(p.resolve()), p.stat().st_mtime_ns) for p in (assets.get("lexicons") or [assets["lexicon"]]))
     key = (
         str(enc.resolve()), enc.stat().st_mtime_ns,
         str(dec.resolve()), dec.stat().st_mtime_ns,
         str(assets["vocoder"].resolve()),
+        lex_sig,
         str(pw.resolve()), pw.stat().st_mtime_ns,
         assets["prompt_text"],
         int(num_threads),
@@ -540,15 +651,18 @@ class TtsEngine:
         return _default_local_model_dir()
 
     def _synth_local(self, text: str) -> bytes:
-        spoken = normalize_local_tts_text(text)
-        if not spoken:
-            raise TtsError("文本为空")
         model_dir = self._local_model_dir()
         assets = _resolve_local_assets(
             model_dir,
             prompt_wav_cfg=str(self.config.get("prompt_wav") or "").strip(),
             prompt_text_cfg=str(self.config.get("prompt_text") or "").strip(),
         )
+        spoken = normalize_local_tts_text(
+            text,
+            keep_racing_english=bool(assets.get("has_en_lexicon")),
+        )
+        if not spoken:
+            raise TtsError("文本为空")
         num_threads = int(self.config.get("num_threads") or 4)
         speed = float(self.config.get("speed") or 1.0)
         num_steps = int(self.config.get("num_steps") or 4)
@@ -664,7 +778,10 @@ class TtsEngine:
             audio = self._synth_openai(text)
         if len(audio) < _MIN_AUDIO_BYTES:
             raise TtsError(f"音频过短（{len(audio)} 字节），判定为失败")
-        return fix_streaming_wav(audio)
+        audio = fix_streaming_wav(audio)
+        if bool(self.config.get("radio_fx")):
+            audio = apply_team_radio_wav(audio)
+        return audio
 
     def local_status(self) -> dict:
         """探测本地离线 TTS 模型目录是否完整（不加载模型、不抛异常）。"""

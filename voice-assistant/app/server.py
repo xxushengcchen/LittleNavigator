@@ -834,6 +834,7 @@ class Service:
                                                   "sample_rate", "timeout_s",
                                                   "model_dir", "num_threads",
                                                   "speed", "num_steps",
+                                                  "radio_fx",
                                                   "prompt_wav", "prompt_text"})]:
             if key in patch.get(section, {}):
                 value = patch[section][key]

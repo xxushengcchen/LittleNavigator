@@ -58,6 +58,8 @@ ai:
     timeout_s: 2.5
     num_threads: 4
     speed: 1.0
+    num_steps: 4
+    radio_fx: false
 
 overlay:
   enabled: false

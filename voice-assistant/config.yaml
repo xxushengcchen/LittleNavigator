@@ -93,6 +93,7 @@ ai:
     num_threads: 4
     speed: 1.0
     num_steps: 4
+    radio_fx: false
     prompt_wav: ""
     prompt_text: ""
 

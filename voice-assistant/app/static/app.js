@@ -830,10 +830,16 @@
     ];
 
     var engineFields = "";
+    var curSteps = Number(ttsCfg.num_steps || 4);
     if (adapter === "local") {
       engineFields = '<div class="ai-form-grid">' +
         field("CPU 线程数", '<input class="ira-input ira-num" id="ira-tts-threads" inputmode="numeric" value="' + esc(String(ttsCfg.num_threads || 4)) + '">', "推荐 4 线程，兼顾合成速度与游戏帧率（1–16）") +
         field("播报语速", '<input class="ira-input ira-num" id="ira-tts-speed" inputmode="decimal" value="' + esc(String(ttsCfg.speed == null ? 1.0 : ttsCfg.speed)) + '">', "默认 1.0 自然语速（范围 0.5–2.0）") +
+        field("推理步数", '<select class="ira-select" id="ira-tts-steps">' +
+          '<option value="4"' + (curSteps === 4 ? " selected" : "") + '>4 步 · 标准清晰（推荐）</option>' +
+          '<option value="3"' + (curSteps === 3 ? " selected" : "") + '>3 步 · 极速低延迟（提速约 22%）</option>' +
+          '<option value="2"' + (curSteps === 2 ? " selected" : "") + '>2 步 · 无线电极速（建议配合 Team Radio）</option>' +
+        '</select>', "步数越低合成越快；配合下方车队无线电音效可兼顾极速与真实感") +
         field("自定义模型目录（可选）", '<input class="ira-input" id="ira-tts-modeldir" value="' + esc(ttsCfg.model_dir || "") + '" placeholder="留空自动使用 models/tts">', "目录内需含 encoder.int8.onnx、decoder.int8.onnx、vocos_24khz.onnx 与 prompt.wav") +
         "</div>";
     } else if (adapter === "doubao") {
@@ -853,6 +859,7 @@
 
     var volPct = Math.round((pb.volume == null ? 1 : pb.volume) * 100);
     var flowTtsLabel = TTS_LABELS[adapter] || adapter;
+    var radioFxOn = !!ttsCfg.radio_fx;
 
     stack.innerHTML =
       '<section class="ira-card">' +
@@ -891,6 +898,10 @@
       '  <div class="ira-form">' +
       field("主音量", '<div class="range-wrap"><input class="ira-range" type="range" id="ira-vol" min="0" max="100" value="' + volPct + '"><span class="ira-rangeval ira-num"><span id="ira-volval">' + volPct + '</span> %</span></div>', "对齐游戏内发动机与环境音量用") +
       field("播报输出设备", '<select class="ira-select" id="ira-outdev2">' + deviceOptions(dev.outputs, pb.device, "系统默认") + "</select>", "选择比赛佩戴的耳机或声卡，和游戏同路输出最省事") +
+      field("车队无线电音效（Team Radio）", '<select class="ira-select" id="ira-tts-radiofx">' +
+        '<option value="off"' + (!radioFxOn ? " selected" : "") + '>关闭 · 高清原声干声</option>' +
+        '<option value="on"' + (radioFxOn ? " selected" : "") + '>开启 · 模拟车队无线电频段与电台按键音</option>' +
+      '</select>', "零依赖纯本地 DSP（< 2 ms），叠加 320–3300 Hz 无线电频段与起止按键提示音，在引擎声中更清晰") +
       '  </div>' +
       '  <hr class="ira-hr">' +
       '  <div class="ira-flow" aria-label="语音处理链路">' +
@@ -898,6 +909,7 @@
       '    <span class="ira-node">SenseVoice 本地识别</span><span class="ira-arrow">→</span>' +
       '    <span class="ira-node">AI 工程师 / 进站控制</span><span class="ira-arrow">→</span>' +
       '    <span class="ira-node ok">' + esc(flowTtsLabel) + '</span><span class="ira-arrow">→</span>' +
+      (radioFxOn ? '    <span class="ira-node hot">Team Radio</span><span class="ira-arrow">→</span>' : "") +
       '    <span class="ira-node ok">耳机输出</span>' +
       '  </div>' +
       '  <hr class="ira-hr">' +
@@ -928,6 +940,8 @@
         }
         t.num_threads = threads;
         t.speed = Math.round(spdRaw * 100) / 100;
+        var stepsVal = parseInt((($("#ira-tts-steps", panel) || {}).value || "4"), 10);
+        if (Number.isFinite(stepsVal) && stepsVal >= 1 && stepsVal <= 16) t.num_steps = stepsVal;
         t.model_dir = ($("#ira-tts-modeldir", panel) || {}).value.trim();
       } else if (selectedTtsAdapter === "doubao") {
         var sp = ($("#ira-tts-speaker", panel) || {}).value.trim();
@@ -986,6 +1000,13 @@
     vol.oninput = function () { setText("#ira-volval", this.value, panel); };
     vol.onchange = function () { save({ playback: { volume: parseInt(this.value, 10) / 100 } }, hint); };
     $("#ira-outdev2", panel).onchange = function () { save({ playback: { device: deviceValue(this.value) } }, hint); };
+    var radioSel = $("#ira-tts-radiofx", panel);
+    if (radioSel) {
+      radioSel.onchange = async function () {
+        await save({ ai: { tts: { radio_fx: this.value === "on" } } }, hint, "车队无线电音效");
+        await loadSettings();
+      };
+    }
   }
 
   /* ---------- AI 工程师 ---------- */

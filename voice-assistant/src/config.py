@@ -147,6 +147,7 @@ DEFAULTS: dict[str, Any] = {
             "num_threads": 4,          # local CPU 线程数（1–16）
             "speed": 1.0,              # local 语速（0.5–2.0）
             "num_steps": 4,            # local 流匹配步数（1–16）
+            "radio_fx": False,         # 车队无线电音效（Team Radio 带通滤波与电台提示音）
             "prompt_wav": "",          # local 参考音频，留空默认 model_dir/prompt.wav
             "prompt_text": "",         # local 参考文本，留空默认读 model_dir/prompt.txt
         },
@@ -425,3 +426,5 @@ def _validate_ai(cfg: dict) -> None:
     speed = tts.get("speed")
     if not _finite_number(speed) or not 0.5 <= speed <= 2.0:
         raise ValueError("ai.tts.speed 必须是 0.5–2.0 之间的有限数")
+    if not isinstance(tts.get("radio_fx"), bool):
+        raise ValueError("ai.tts.radio_fx 必须为布尔值")
