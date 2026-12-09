@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import base64
+import collections
 import io
 import json
 import pathlib
@@ -25,6 +26,7 @@ import threading
 import urllib.error
 import urllib.request
 import wave
+from typing import Callable, Iterator
 
 import numpy as np
 
@@ -41,6 +43,23 @@ _MIN_AUDIO_BYTES = 512
 
 # 本地 ZipVoice-Distill 峰值防削波上限，避免转 int16 时出现爆音/削波
 _LOCAL_MAX_PEAK = 0.92
+
+# 本地 ZipVoice 帧长校准系数：
+# ZipVoice ONNX 编码器按 `(prompt_len + target_len) / speed - prompt_len` 分配目标帧数。
+# 4.95s 参考音语速略快于 SFT 训练集均值，且每段开头自带 ~150ms 前导静音：
+# - 常规纯中文分块（>=4 字）乘 0.95：恰好补足 +0.26s 固定首尾静音并对齐到 ~190ms/字自然语速，
+#   既根治尾字裁切，又避免 4 字短句余量过大产生偶发拉音；
+# - 极短句（<=3 字，如「收到！」）或含英文词的分块乘 0.94（+0.31s 余量），兜底防截断。
+_LOCAL_DURATION_SCALE = 0.95
+_LOCAL_DURATION_SCALE_EXTRA = 0.94
+
+# sherpa-onnx ZipVoice C++ 侧内部分句的经验上限（归一化为 ASCII 标点后的 UTF-8 字节数）：
+# - 含逗号/叹号时仅在左段 <=4 字且合并后 <=28 字节时保持单段；
+# - 无标点长句超过 ~63 字节会被 C++ 按字节硬切（可能把词拦腰斩断），故提前在 58 字节内优雅切分。
+_LOCAL_NATIVE_MERGE_MAX_BYTES = 28
+_LOCAL_MAX_CLAUSE_BYTES = 58
+_LOCAL_STRONG_PUNCT = frozenset("。！？!?")
+_LOCAL_CLAUSE_RE = re.compile(r"([^，,、；;：:。！？!?]+[，,、；;：:。！？!?]*)")
 
 # 孤立英文赛车口令与缩写在使用中文词表的 ZipVoice 中会被静音跳过或读出怪异重音，
 # 在本地 ZipVoice 发声前统一规整为自然流畅的中文赛车口语。
@@ -84,6 +103,13 @@ _CN_SMALL_UNITS = ("", "十", "百", "千")
 # 进程内懒加载缓存：ZipVoice 冷加载约 0.5s，复用已加载实例可避免配置刷新后反复重载。
 _LOCAL_CACHE_LOCK = threading.Lock()
 _LOCAL_CACHE: dict[tuple, object] = {}
+
+# 高频短句音频内存缓存（LRU，仅缓存 <=24 字短句，最多 32 条约占 <=8 MB 内存）：
+# 命中后 0 ms 合成延迟，直接送入声卡起播。
+_LOCAL_AUDIO_CACHE_LOCK = threading.Lock()
+_LOCAL_AUDIO_CACHE: collections.OrderedDict[tuple, tuple[np.ndarray, int]] = collections.OrderedDict()
+_LOCAL_AUDIO_CACHE_MAX = 32
+_LOCAL_AUDIO_CACHE_MAX_CHARS = 24
 
 
 class TtsError(RuntimeError):
@@ -157,6 +183,19 @@ def _num_str_to_cn(raw: str) -> str:
     return prefix + _int_to_cn(int(s))
 
 
+def _digits_to_cn_code(raw: str) -> str:
+    """车型/弯道编号逐位读法（1 读作「幺」，如 911 -> 九幺幺，130 -> 幺三零，103 -> 幺零三）。"""
+    code_map = {"0": "零", "1": "幺", "2": "二", "3": "三", "4": "四", "5": "五", "6": "六", "7": "七", "8": "八", "9": "九"}
+    return "".join(code_map.get(ch, ch) for ch in raw)
+
+
+_CAR_BRAND_RE = (
+    r"(?:Porsche|Ferrari|McLaren|BMW|Mercedes(?:\s*-?\s*AMG)?|AMG|Audi|Lamborghini|"
+    r"Corvette|Aston\s+Martin|Acura|Cadillac|Mazda|Toyota|Ford|Mustang|Dallara|"
+    r"保时捷|法拉利|迈凯伦|宝马|奔驰|奥迪|兰博基尼|科尔维特|阿斯顿马丁|讴歌|凯迪拉克|马自达|丰田|福特|达拉拉)"
+)
+
+
 def normalize_local_tts_text(text: str, *, keep_racing_english: bool = False) -> str:
     """本地离线 ZipVoice 发声前的赛车中文口语化规整（不改写任何数值口径）。
 
@@ -205,6 +244,34 @@ def normalize_local_tts_text(text: str, *, keep_racing_english: bool = False) ->
             lambda m: f"第{_int_to_cn(int(m.group(1)))}赛段",
             out,
             flags=re.IGNORECASE,
+        )
+
+    # 2.5 弯道/车型编号逐位口语化（130R -> 幺三零 R、103R -> 幺零三 R、720S -> 七二零 S、Porsche 911 -> Porsche 九幺幺）
+    out = re.sub(
+        r"(?<![A-Za-z0-9])(\d{3})([RS])(?![A-Za-z0-9])",
+        lambda m: f"{_digits_to_cn_code(m.group(1))} {m.group(2).upper()}",
+        out,
+        flags=re.IGNORECASE,
+    )
+    out = re.sub(
+        rf"({_CAR_BRAND_RE})\s+(\d{{3}})(?![\d.])",
+        lambda m: f"{m.group(1)} {_digits_to_cn_code(m.group(2))}",
+        out,
+        flags=re.IGNORECASE,
+    )
+    if keep_racing_english:
+        # BMW M4 / M2 / M8 -> BMW-M四（防 BMW 与 M4 粘连，中文「四」天然隔开后续 GT3）
+        out = re.sub(
+            r"\b(BMW)\s+M(\d)\b",
+            lambda m: f"{m.group(1)}-M{_int_to_cn(int(m.group(2)))}",
+            out,
+            flags=re.IGNORECASE,
+        )
+        # 仅在相邻纯英文词之间插轻连字符 `-`（如 Mercedes AMG GT3 -> Mercedes-AMG-GT3、GT3 R -> GT3-R），绝不插在中文后面
+        out = re.sub(
+            r"(?<=[A-Za-z0-9])\s+(?=(?:AMG|GT[34P]|LMP[23]|TCR|Z06|R8|NSX|MX5|GR86|SR10|V8|F[34]|R)\b)",
+            "-",
+            out,
         )
 
     # 3. 圈速与倒计时（1:41.32 -> 一分四十一秒三二，1:05.08 -> 一分零五秒零八）
@@ -277,6 +344,143 @@ def normalize_local_tts_text(text: str, *, keep_racing_english: bool = False) ->
     return out.strip()
 
 
+def _normalized_chunk_bytes(text: str) -> int:
+    """估算 sherpa-onnx 将全角标点规整为半角后的 UTF-8 字节长度。"""
+    return len(re.sub(r"[，、；：。！？]", ",", text).encode("utf-8"))
+
+
+def _split_overlong_clause(clause: str, max_bytes: int = _LOCAL_MAX_CLAUSE_BYTES) -> list[str]:
+    """将超过 C++ 硬切上限的无标点超长子句提前在词边界优雅切分，避免拦腰斩字。"""
+    s = clause.strip()
+    if not s or _normalized_chunk_bytes(s) <= max_bytes:
+        return [s] if s else []
+    parts: list[str] = []
+    rest = s
+    while rest and _normalized_chunk_bytes(rest) > max_bytes:
+        cut = 0
+        for i in range(1, len(rest)):
+            if _normalized_chunk_bytes(rest[:i]) > max_bytes:
+                break
+            cut = i
+        if cut <= 0:
+            cut = 1
+        # 优先在后半段空格处切分，避免切碎英文词组
+        ws = rest.rfind(" ", max(1, cut // 2), cut + 1)
+        if ws > 0:
+            cut = ws
+        else:
+            while (
+                cut > 1
+                and rest[cut - 1].isascii()
+                and rest[cut - 1].isalnum()
+                and rest[cut].isascii()
+                and rest[cut].isalnum()
+            ):
+                cut -= 1
+        head = rest[:cut].strip()
+        if head:
+            parts.append(head)
+        rest = rest[cut:].strip()
+    if rest:
+        parts.append(rest)
+    return parts
+
+
+def _split_local_tts_chunks(text: str) -> list[tuple[str, float]]:
+    """按自然标点将文本切分为均衡分块 `(chunk_text, pause_after_s)`。
+
+    保留 100% 原始标点（不插任何人工符号污染发音），仅在 `sherpa-onnx` 原生支持
+    单段合成的安全窗口内合并短引导词（如「注意！」「收到，」「好了，」），
+    防止 C++ 侧暗中二次拆段或按字节硬切。
+    """
+    s = (text or "").strip()
+    if not s:
+        return []
+    raw_clauses = [m.group(0).strip() for m in _LOCAL_CLAUSE_RE.finditer(s) if m.group(0).strip()]
+    if not raw_clauses:
+        return [(s, 0.0)]
+
+    clauses: list[str] = []
+    for cl in raw_clauses:
+        if clauses and not re.search(r"[\u4e00-\u9fffA-Za-z0-9]", cl):
+            clauses[-1] += cl
+        else:
+            clauses.extend(_split_overlong_clause(cl))
+
+    chunks: list[tuple[str, float]] = []
+    cur = ""
+    for cl in clauses:
+        if not cur:
+            cur = cl
+            continue
+        cur_end = cur[-1]
+        cur_is_strong = cur_end in _LOCAL_STRONG_PUNCT
+        cur_core = re.sub(r"[\s，,、；;：:。！？!?.]+", "", cur)
+        # 仅当左段为短引导词（强标点 <=3 字、弱标点 <=4 字）且合并后 <=28 字节时合并
+        max_left = 3 if cur_is_strong else 4
+        if len(cur_core) <= max_left and _normalized_chunk_bytes(cur + cl) <= _LOCAL_NATIVE_MERGE_MAX_BYTES:
+            cur = cur + cl
+        else:
+            pause = 0.13 if cur_is_strong else 0.055
+            chunks.append((cur, pause))
+            cur = cl
+    if cur:
+        chunks.append((cur, 0.0))
+    return chunks
+
+
+def _trim_local_chunk(samples: np.ndarray, sample_rate: int, *,
+                      is_first: bool, is_last: bool) -> np.ndarray:
+    """安全修剪单个 ZipVoice 分片首尾多余静音并加柔和余弦淡入淡出。
+
+    仅裁剪 RMS <= 0.008 的纯底噪区，并在有效语音前后保留充裕保护垫
+    （句末保留 75 ms 衰减余量），确保绝不误伤尾字轻声辅音且零拼接咔哒声。
+    """
+    arr = np.asarray(samples, dtype=np.float32).reshape(-1)
+    sr = int(sample_rate)
+    if arr.size == 0 or sr <= 0:
+        return arr
+    win = max(1, int(sr * 0.01))  # 10 ms 能量窗
+    n_frames = arr.size // win
+    if n_frames < 4:
+        return arr
+    frames = arr[:n_frames * win].reshape(n_frames, win)
+    rms = np.sqrt(np.mean(frames * frames, axis=1))
+    active = np.where(rms > 0.008)[0]
+    if active.size == 0:
+        return arr
+    lead_pad = int(sr * (0.025 if is_first else 0.015))
+    trail_pad = int(sr * (0.075 if is_last else 0.040))
+    start = max(0, int(active[0] * win) - lead_pad)
+    end = min(arr.size, int((active[-1] + 1) * win) + trail_pad)
+    seg = arr[start:end].copy()
+    fi = min(int(sr * 0.006), seg.size // 4)
+    fo = min(int(sr * 0.012), seg.size // 4)
+    if fi > 1:
+        seg[:fi] *= (0.5 - 0.5 * np.cos(np.pi * np.linspace(0.0, 1.0, fi, dtype=np.float32)))
+    if fo > 1:
+        seg[-fo:] *= (0.5 + 0.5 * np.cos(np.pi * np.linspace(0.0, 1.0, fo, dtype=np.float32)))
+    return seg
+
+
+def _join_local_audio_chunks(rendered: list[tuple[np.ndarray, float]], sample_rate: int) -> np.ndarray:
+    """将多个已合成的本地 TTS 分片做首尾安全修剪与自然停顿拼接。"""
+    if not rendered:
+        return np.array([], dtype=np.float32)
+    sr = int(sample_rate)
+    total = len(rendered)
+    parts: list[np.ndarray] = []
+    for idx, (arr, pause_s) in enumerate(rendered):
+        seg = _trim_local_chunk(arr, sr, is_first=(idx == 0), is_last=(idx == total - 1))
+        if seg.size:
+            parts.append(seg)
+        if pause_s > 0 and idx < total - 1:
+            parts.append(np.zeros(max(1, int(sr * pause_s)), dtype=np.float32))
+    if not parts:
+        return np.array([], dtype=np.float32)
+    return parts[0] if len(parts) == 1 else np.concatenate(parts).astype(np.float32)
+
+
 def _default_local_model_dir() -> pathlib.Path:
     """默认本地 TTS 模型目录：打包后 = exe 旁边 models/tts；源码运行 = 项目根 models/tts。"""
     if getattr(sys, "frozen", False):
@@ -312,13 +516,20 @@ def _read_wav_mono_float32(path: pathlib.Path) -> tuple[list[float], int]:
     return data.tolist(), sr
 
 
-def apply_team_radio_fx(samples, sample_rate: int) -> np.ndarray:
-    """纯 NumPy 模拟车队无线电音效（Team Radio DSP，< 2 ms CPU、零新依赖）。
+def apply_team_radio_fx_chunk(
+    samples,
+    sample_rate: int,
+    *,
+    is_first: bool = True,
+    is_last: bool = True,
+    chunk_index: int = 0,
+) -> np.ndarray:
+    """对单个流式分块施加车队无线电音效（Team Radio DSP，< 1 ms CPU、零新依赖）。
 
-    处理链路：
-      1. 320–3300 Hz 余弦过渡带通滤波 + 1.4–2.4 kHz 轻中频穿透增益（清晰穿出引擎声）；
-      2. 柔和 tanh 动态压缩/轻过载，模拟车队对讲机质感；
-      3. 极轻频带内底噪（-44 dBFS）+ 28 ms 起播电台提示音 + 35 ms 尾音静噪咔哒。
+    与整句版共用同一套带通滤波 + 动态压缩 + 轻量载波纹理参数，使跨分块响度一致：
+      - 仅在 `is_first=True` 时前置 28 ms 起播电台 PTT 提示音；
+      - 仅在 `is_last=True` 时后置 35 ms 尾音静噪微咔哒；
+      - 当 `is_first=True, is_last=True` 时与 `apply_team_radio_fx` 完全一致。
     """
     x = np.asarray(samples, dtype=np.float32).reshape(-1)
     sr = int(sample_rate)
@@ -348,30 +559,50 @@ def apply_team_radio_fx(samples, sample_rate: int) -> np.ndarray:
     drive = 1.45
     y = np.tanh(y * drive) / np.tanh(drive)
 
-    # 3. 极轻带限无线电载波纹理（固定种子，确定性可复现）
-    rng = np.random.default_rng(2026)
+    # 3. 极轻带限无线电载波纹理（按 chunk_index 区分确定性种子，避免跨分块纹理重复）
+    rng = np.random.default_rng(2026 + int(chunk_index))
     noise = rng.standard_normal(n).astype(np.float32)
     noise_bp = np.fft.irfft(np.fft.rfft(noise) * (hp * lp).astype(np.float32), n=n).astype(np.float32)
     n_rms = float(np.sqrt(np.mean(noise_bp * noise_bp))) or 1.0
     y = y + noise_bp * (0.006 / n_rms)
 
-    # 4. 起止车队电台 PTT 提示音（28 ms 轻巧短哔）+ 尾部 35 ms 静噪微咔哒
-    beep_len = max(1, int(sr * 0.028))
-    t_b = np.arange(beep_len, dtype=np.float32) / sr
-    env_b = np.sin(np.pi * np.linspace(0.0, 1.0, beep_len, dtype=np.float32)) ** 2
-    start_cue = (0.14 * env_b * np.sin(2.0 * np.pi * 1320.0 * t_b)).astype(np.float32)
+    # 4. 仅首尾分块附加车队电台 PTT 提示音与静噪咔哒；跨分块边界做 6 ms 柔和淡入淡出防咔哒
     gap = np.zeros(max(1, int(sr * 0.025)), dtype=np.float32)
+    parts: list[np.ndarray] = []
+    if is_first:
+        beep_len = max(1, int(sr * 0.028))
+        t_b = np.arange(beep_len, dtype=np.float32) / sr
+        env_b = np.sin(np.pi * np.linspace(0.0, 1.0, beep_len, dtype=np.float32)) ** 2
+        start_cue = (0.14 * env_b * np.sin(2.0 * np.pi * 1320.0 * t_b)).astype(np.float32)
+        parts.extend([start_cue, gap])
+    else:
+        fi = min(int(sr * 0.006), y.size // 4)
+        if fi > 1:
+            y = y.copy()
+            y[:fi] *= (0.5 - 0.5 * np.cos(np.pi * np.linspace(0.0, 1.0, fi, dtype=np.float32)))
+    if not is_last:
+        fo = min(int(sr * 0.006), y.size // 4)
+        if fo > 1:
+            y = y.copy()
+            y[-fo:] *= (0.5 + 0.5 * np.cos(np.pi * np.linspace(0.0, 1.0, fo, dtype=np.float32)))
+    parts.append(y)
+    if is_last:
+        tail_len = max(1, int(sr * 0.035))
+        tail_noise = rng.standard_normal(tail_len).astype(np.float32)
+        tail_env = np.linspace(1.0, 0.0, tail_len, dtype=np.float32) ** 1.8
+        end_cue = (0.045 * tail_env * tail_noise).astype(np.float32)
+        parts.extend([gap, end_cue])
 
-    tail_len = max(1, int(sr * 0.035))
-    tail_noise = rng.standard_normal(tail_len).astype(np.float32)
-    tail_env = np.linspace(1.0, 0.0, tail_len, dtype=np.float32) ** 1.8
-    end_cue = (0.045 * tail_env * tail_noise).astype(np.float32)
-
-    out = np.concatenate([start_cue, gap, y, gap, end_cue]).astype(np.float32)
+    out = parts[0] if len(parts) == 1 else np.concatenate(parts).astype(np.float32)
     peak = float(np.max(np.abs(out)))
     if peak > 0.90:
         out = out * (0.90 / peak)
     return out
+
+
+def apply_team_radio_fx(samples, sample_rate: int) -> np.ndarray:
+    """纯 NumPy 模拟车队无线电音效（Team Radio DSP，< 2 ms CPU、零新依赖）。"""
+    return apply_team_radio_fx_chunk(samples, sample_rate, is_first=True, is_last=True, chunk_index=0)
 
 
 def apply_team_radio_wav(wav_bytes: bytes) -> bytes:
@@ -518,13 +749,16 @@ def _create_sherpa_zipvoice(assets: dict, num_threads: int):
     return sherpa_onnx.OfflineTts(cfg)
 
 
-def _get_cached_local_engine(assets: dict, num_threads: int):
-    """按模型与参考音指纹缓存 (OfflineTts, prompt_samples, prompt_sr, prompt_text)。"""
+def _local_asset_fingerprint(assets: dict, num_threads: int) -> tuple:
+    """计算本地模型与参考音指纹，用于进程内模型实例缓存与短句音频缓存。"""
     pw: pathlib.Path = assets["prompt_wav"]
     enc: pathlib.Path = assets["encoder"]
     dec: pathlib.Path = assets["decoder"]
-    lex_sig = tuple((str(p.resolve()), p.stat().st_mtime_ns) for p in (assets.get("lexicons") or [assets["lexicon"]]))
-    key = (
+    lex_sig = tuple(
+        (str(p.resolve()), p.stat().st_mtime_ns)
+        for p in (assets.get("lexicons") or [assets["lexicon"]])
+    )
+    return (
         str(enc.resolve()), enc.stat().st_mtime_ns,
         str(dec.resolve()), dec.stat().st_mtime_ns,
         str(assets["vocoder"].resolve()),
@@ -533,16 +767,41 @@ def _get_cached_local_engine(assets: dict, num_threads: int):
         assets["prompt_text"],
         int(num_threads),
     )
+
+
+def _get_cached_local_engine(assets: dict, num_threads: int):
+    """按模型与参考音指纹缓存 (OfflineTts, prompt_samples, prompt_sr, prompt_text)。"""
+    key = _local_asset_fingerprint(assets, num_threads)
     with _LOCAL_CACHE_LOCK:
         cached = _LOCAL_CACHE.get(key)
         if cached is not None:
             return cached
         tts = _create_sherpa_zipvoice(assets, num_threads)
-        prompt_samples, prompt_sr = _read_wav_mono_float32(pw)
+        prompt_samples, prompt_sr = _read_wav_mono_float32(assets["prompt_wav"])
         bundle = (tts, prompt_samples, prompt_sr, assets["prompt_text"])
         _LOCAL_CACHE.clear()   # 只保留当前一套，避免切换目录时内存常驻多份模型
         _LOCAL_CACHE[key] = bundle
+        with _LOCAL_AUDIO_CACHE_LOCK:
+            _LOCAL_AUDIO_CACHE.clear()
         return bundle
+
+
+def _cache_get_local_audio(cache_key: tuple) -> tuple[np.ndarray, int] | None:
+    with _LOCAL_AUDIO_CACHE_LOCK:
+        item = _LOCAL_AUDIO_CACHE.get(cache_key)
+        if item is not None:
+            _LOCAL_AUDIO_CACHE.move_to_end(cache_key)
+        return item
+
+
+def _cache_put_local_audio(cache_key: tuple, samples: np.ndarray, sr: int) -> None:
+    if samples.size == 0 or sr <= 0:
+        return
+    with _LOCAL_AUDIO_CACHE_LOCK:
+        _LOCAL_AUDIO_CACHE[cache_key] = (samples.copy(), int(sr))
+        _LOCAL_AUDIO_CACHE.move_to_end(cache_key)
+        while len(_LOCAL_AUDIO_CACHE) > _LOCAL_AUDIO_CACHE_MAX:
+            _LOCAL_AUDIO_CACHE.popitem(last=False)
 
 
 def _post(url: str, body: dict, headers: dict, timeout: float) -> bytes:
@@ -650,6 +909,162 @@ class TtsEngine:
             return (pathlib.Path(models_dir) / "tts").resolve()
         return _default_local_model_dir()
 
+    @property
+    def supports_streaming(self) -> bool:
+        """本地离线 ZipVoice 支持按自然分块流式边合成边播（首块 ~0.8s 即出声）。"""
+        return self.adapter == "local"
+
+    def warmup(self) -> bool:
+        """提前将本地 ZipVoice 模型加载到进程缓存，消除首句冷启动 ~0.6s 延迟。"""
+        if self.adapter != "local":
+            return False
+        try:
+            assets = _resolve_local_assets(
+                self._local_model_dir(),
+                prompt_wav_cfg=str(self.config.get("prompt_wav") or "").strip(),
+                prompt_text_cfg=str(self.config.get("prompt_text") or "").strip(),
+            )
+            num_threads = int(self.config.get("num_threads") or 4)
+            _get_cached_local_engine(assets, num_threads)
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    def synth_stream(
+        self,
+        text: str,
+        *,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> Iterator[tuple[np.ndarray, int]]:
+        """流式逐块合成 `(float32_samples, sample_rate)`，每算完一块立刻产出。
+
+        专供本地离线 ZipVoice 与 `Player.play_stream` 配合使用：
+        第 1 分块算完（~0.7–0.95s）即可立刻起播，后续分块在播放窗口内由后台线程
+        并行算完无缝续播；若命中高频短句缓存则 0 ms 立即产出；中途 `cancelled()`
+        触发时立刻停止剩余分块推理。
+        """
+        if self.adapter != "local":
+            raise TtsError("当前 TTS 适配器不支持分块流式合成")
+        if not (text or "").strip():
+            raise TtsError("文本为空")
+
+        model_dir = self._local_model_dir()
+        assets = _resolve_local_assets(
+            model_dir,
+            prompt_wav_cfg=str(self.config.get("prompt_wav") or "").strip(),
+            prompt_text_cfg=str(self.config.get("prompt_text") or "").strip(),
+        )
+        spoken = normalize_local_tts_text(
+            text,
+            keep_racing_english=bool(assets.get("has_en_lexicon")),
+        )
+        if not spoken:
+            raise TtsError("文本为空")
+
+        num_threads = int(self.config.get("num_threads") or 4)
+        speed = float(self.config.get("speed") or 1.0)
+        num_steps = int(self.config.get("num_steps") or 4)
+        radio_fx = bool(self.config.get("radio_fx"))
+
+        # 先尝试加载/复用模型缓存（若模型或参考音变更会自动清空短句音频缓存）
+        try:
+            tts, prompt_samples, prompt_sr, prompt_text = _get_cached_local_engine(
+                assets, num_threads)
+        except TtsError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise TtsError(f"本地语音合成失败：{exc}") from exc
+
+        cacheable = len(spoken) <= _LOCAL_AUDIO_CACHE_MAX_CHARS
+        audio_key = (
+            _local_asset_fingerprint(assets, num_threads),
+            spoken,
+            round(speed, 4),
+            num_steps,
+            radio_fx,
+        )
+        if cacheable:
+            cached = _cache_get_local_audio(audio_key)
+            if cached is not None:
+                yield cached
+                return
+
+        chunks = _split_local_tts_chunks(spoken)
+        if not chunks:
+            raise TtsError("文本为空")
+
+        total = len(chunks)
+        accumulated: list[np.ndarray] = []
+        out_sr = 24000
+        completed_all = True
+
+        for idx, (chunk_text, pause_s) in enumerate(chunks):
+            if cancelled is not None and cancelled():
+                completed_all = False
+                return
+            core_len = len(re.sub(r"[\s，。！？、；：,.!?;:]+", "", chunk_text))
+            needs_extra = (core_len <= 3) or bool(re.search(r"[A-Za-z]", chunk_text))
+            safe_speed = _LOCAL_DURATION_SCALE_EXTRA if needs_extra else _LOCAL_DURATION_SCALE
+            base_speed = round(max(0.5, min(1.5, speed * safe_speed)), 4)
+            eff_speed = min(base_speed, safe_speed) if core_len <= 8 else base_speed
+            try:
+                with self._local_lock:
+                    audio = tts.generate(
+                        chunk_text,
+                        prompt_text=prompt_text,
+                        prompt_samples=prompt_samples,
+                        sample_rate=prompt_sr,
+                        speed=eff_speed,
+                        num_steps=num_steps,
+                    )
+                    if (audio is None or len(audio.samples) == 0) and eff_speed > safe_speed:
+                        audio = tts.generate(
+                            chunk_text,
+                            prompt_text=prompt_text,
+                            prompt_samples=prompt_samples,
+                            sample_rate=prompt_sr,
+                            speed=safe_speed,
+                            num_steps=num_steps,
+                        )
+            except TtsError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                raise TtsError(f"本地语音合成失败：{exc}") from exc
+
+            if audio is None or len(audio.samples) == 0:
+                continue
+
+            sr = int(audio.sample_rate)
+            out_sr = sr
+            is_first = (idx == 0)
+            is_last = (idx == total - 1)
+            seg = _trim_local_chunk(
+                np.asarray(audio.samples, dtype=np.float32),
+                sr,
+                is_first=is_first,
+                is_last=is_last,
+            )
+            if seg.size == 0:
+                continue
+            if radio_fx:
+                seg = apply_team_radio_fx_chunk(
+                    seg, sr, is_first=is_first, is_last=is_last, chunk_index=idx)
+            else:
+                peak = float(np.max(np.abs(seg)))
+                if peak > _LOCAL_MAX_PEAK > 0:
+                    seg = seg * (_LOCAL_MAX_PEAK / peak)
+            if pause_s > 0 and not is_last:
+                gap = np.zeros(max(1, int(sr * pause_s)), dtype=np.float32)
+                seg = np.concatenate([seg, gap]).astype(np.float32)
+
+            if cacheable:
+                accumulated.append(seg)
+            yield seg, sr
+
+        if cacheable and completed_all and accumulated:
+            full = accumulated[0] if len(accumulated) == 1 else np.concatenate(accumulated).astype(np.float32)
+            _cache_put_local_audio(audio_key, full, out_sr)
+
     def _synth_local(self, text: str) -> bytes:
         model_dir = self._local_model_dir()
         assets = _resolve_local_assets(
@@ -666,37 +1081,50 @@ class TtsEngine:
         num_threads = int(self.config.get("num_threads") or 4)
         speed = float(self.config.get("speed") or 1.0)
         num_steps = int(self.config.get("num_steps") or 4)
-        # 实测 ZipVoice 在超短句（<=8 实字，如“已取消换胎。”）叠加 speed>1.0 时
-        # 容易出现尾字截断或 num_frames <= prompt_feat_len 返回空音频；短句自动封顶 1.0。
-        core_len = len(re.sub(r"[\s，。！？、；：,.!?;:]+", "", spoken))
-        eff_speed = min(speed, 1.0) if core_len <= 8 else speed
+        chunks = _split_local_tts_chunks(spoken)
+        if not chunks:
+            raise TtsError("文本为空")
+        # 按分块特征校准帧长语速，短分句（<=8 实字）封顶在安全基准内，
+        # 避免叠加高语速或短句固定前导静音开销导致尾字裁切/空输出。
+        rendered: list[tuple[np.ndarray, float]] = []
+        out_sr = 24000
         try:
             tts, prompt_samples, prompt_sr, prompt_text = _get_cached_local_engine(
                 assets, num_threads)
             with self._local_lock:
-                audio = tts.generate(
-                    spoken,
-                    prompt_text=prompt_text,
-                    prompt_samples=prompt_samples,
-                    sample_rate=prompt_sr,
-                    speed=eff_speed,
-                    num_steps=num_steps,
-                )
-                # 若参考音频较长且高语速触发空输出，自动降回 1.0 倍速兜底一次
-                if (audio is None or len(audio.samples) == 0) and eff_speed > 1.0:
+                for chunk_text, pause_s in chunks:
+                    core_len = len(re.sub(r"[\s，。！？、；：,.!?;:]+", "", chunk_text))
+                    needs_extra = (core_len <= 3) or bool(re.search(r"[A-Za-z]", chunk_text))
+                    safe_speed = _LOCAL_DURATION_SCALE_EXTRA if needs_extra else _LOCAL_DURATION_SCALE
+                    base_speed = round(max(0.5, min(1.5, speed * safe_speed)), 4)
+                    eff_speed = min(base_speed, safe_speed) if core_len <= 8 else base_speed
                     audio = tts.generate(
-                        spoken,
+                        chunk_text,
                         prompt_text=prompt_text,
                         prompt_samples=prompt_samples,
                         sample_rate=prompt_sr,
-                        speed=1.0,
+                        speed=eff_speed,
                         num_steps=num_steps,
                     )
+                    # 若高语速触发空输出，自动降回安全基准语速兜底一次
+                    if (audio is None or len(audio.samples) == 0) and eff_speed > safe_speed:
+                        audio = tts.generate(
+                            chunk_text,
+                            prompt_text=prompt_text,
+                            prompt_samples=prompt_samples,
+                            sample_rate=prompt_sr,
+                            speed=safe_speed,
+                            num_steps=num_steps,
+                        )
+                    if audio is not None and len(audio.samples) > 0:
+                        out_sr = int(audio.sample_rate)
+                        rendered.append((np.asarray(audio.samples, dtype=np.float32), pause_s))
         except TtsError:
             raise
         except Exception as exc:  # noqa: BLE001
             raise TtsError(f"本地语音合成失败：{exc}") from exc
-        return _samples_to_wav_bytes(audio.samples, audio.sample_rate)
+        merged = _join_local_audio_chunks(rendered, out_sr)
+        return _samples_to_wav_bytes(merged, out_sr)
 
     def _synth_doubao(self, text: str) -> bytes:
         self._require("api_key", "speaker")

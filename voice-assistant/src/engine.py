@@ -585,7 +585,7 @@ class Assistant:
 
     # ------------------------------------------------------------------ 播报辅助
     def _speak_text(self, text: str) -> bool:
-        """更新 Overlay 并用当前 TTS（本地 ZipVoice 或云端）播报一段短句。"""
+        """更新 Overlay 并用当前 TTS（本地 ZipVoice 流式或云端整句）播报一段短句。"""
         clean = (text or "").strip()
         if not clean:
             return False
@@ -595,6 +595,15 @@ class Assistant:
         if self.tts is None or not getattr(self.player, "enabled", True):
             return False
         try:
+            can_stream = (
+                getattr(self.tts, "supports_streaming", False) is True
+                and self.player is not None
+                and getattr(self.player, "supports_streaming", False) is True
+                and callable(getattr(self.player, "play_stream", None))
+            )
+            if can_stream:
+                self.player.play_stream(self.tts.synth_stream(clean))
+                return True
             audio = self.tts.synth(clean)
             if audio:
                 self.player.play_bytes(audio)

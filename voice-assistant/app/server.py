@@ -203,6 +203,11 @@ class Service:
                                     models_root=cfg_mod.resolve(self.cfg, self.cfg["asr"]["models_dir"]))
                 loaded.warmup()
                 self.asr = loaded
+                tts = getattr(self.asst, "tts", None)
+                if getattr(tts, "supports_streaming", False) is True:
+                    threading.Thread(
+                        target=tts.warmup, name="tts-warmup", daemon=True,
+                    ).start()
         return self.asr
 
     def start_listener(self) -> dict:

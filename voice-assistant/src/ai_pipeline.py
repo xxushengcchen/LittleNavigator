@@ -12,7 +12,7 @@ from __future__ import annotations
 import threading
 
 import collections
-
+import itertools
 import json
 import pathlib
 import re
@@ -494,6 +494,42 @@ class AiPipeline:
             result.checks = {**result.checks, "tts": "disabled"}
             return
         try:
+            # 本地离线 ZipVoice 支持分块流式边合成边播：
+            # 只要第 1 分块算完（~0.7–0.95s）就立刻做取消/新鲜度闸检查并开流起播，
+            # 后续分块在播放窗口内由后台线程并发算完无缝续播，大幅压低首字延迟并避免 6s 过期误杀。
+            can_stream = (
+                getattr(self.tts, "supports_streaming", False) is True
+                and self.player is not None
+                and getattr(self.player, "supports_streaming", False) is True
+                and callable(getattr(self.player, "play_stream", None))
+            )
+            if can_stream:
+                t_stream = time.monotonic()
+                gen = self.tts.synth_stream(text, cancelled=cancelled)
+                first = next(gen, None)
+                first_ms = round((time.monotonic() - t_stream) * 1000)
+                if cancelled is not None and cancelled():
+                    self._mark_cancelled(result)
+                    return
+                if before_play is not None:
+                    stale = before_play()
+                    if stale:
+                        self._expire(result, stale)
+                        return
+                played = False
+                if first is not None:
+                    self.player.play_stream(
+                        itertools.chain([first], gen),
+                        cancelled=cancelled,
+                    )
+                    played = True
+                result.checks = {
+                    **result.checks,
+                    "tts": "ok(stream)" if played else "ok(empty)",
+                    "tts_first_chunk_ms": first_ms,
+                }
+                return
+
             audio = self.tts.synth(text)
             if cancelled is not None and cancelled():
                 self._mark_cancelled(result)

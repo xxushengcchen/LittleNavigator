@@ -120,6 +120,12 @@ def _run_with_assistant(asst, cfg, args, model, threads) -> int:
                    models_root=cfg_mod.resolve(cfg, cfg["asr"]["models_dir"]))
     print(f"ASR {model} 载入 {asr.load_sec:.2f}s（{asr.label}）")
     asr.warmup()
+    tts = getattr(asst, "tts", None)
+    if getattr(tts, "supports_streaming", False) is True:
+        import threading
+        threading.Thread(
+            target=tts.warmup, name="tts-warmup", daemon=True,
+        ).start()
     print(f"播放后端 = {asst.player.backend}")
     print()
 

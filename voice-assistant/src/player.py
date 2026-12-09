@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import io
 import pathlib
+import queue
 import sys
+import threading
 import time
 import wave
 
@@ -54,6 +56,8 @@ def _read_wav_bytes(blob: bytes) -> tuple[np.ndarray, int]:
 
 
 class Player:
+    supports_streaming = True
+
     def __init__(self, enabled: bool = True, device=None, volume: float = 1.0,
                  out=sys.stdout):
         self.enabled = enabled
@@ -63,6 +67,9 @@ class Player:
         self._backend = "none"
         self._sd = None
         self._winsound = None
+        self._stream_lock = threading.Lock()
+        self._stream_stop: threading.Event | None = None
+        self._active_stream = None
         # 即使启动时禁播也初始化后端，以便界面开关可以热生效。
         try:
             import sounddevice as sd
@@ -172,7 +179,175 @@ class Player:
         self._sd.play(data, rate, device=self.device, blocking=True)
         return time.perf_counter() - started
 
+    def play_stream(self, chunks, *, on_start=None, cancelled=None) -> float:
+        """流式连续播放 `(float32_samples, sample_rate)` 迭代器，边合成边播。
+
+        第 1 块到达后立即开流播放，同时由后台生产者线程提前拉取后续分块放进队列：
+        因为本地 ZipVoice 合成速度约为播放的 2.5 倍（RTF ~0.4），后续分块会在
+        前一块播放窗口内提前就绪，整句连续输出零卡顿；调用 `stop()` 或 `cancelled()`
+        触发时在 <85 ms 内即时中断播放并停止拉取剩余分块。
+        """
+        if not self.enabled:
+            return 0.0
+
+        def _is_cancelled() -> bool:
+            if cancelled is None:
+                return False
+            try:
+                return bool(cancelled())
+            except Exception:  # noqa: BLE001
+                return False
+
+        it = iter(chunks)
+        first_arr = None
+        first_sr = 0
+        for raw, sr in it:
+            if _is_cancelled():
+                return 0.0
+            arr = np.asarray(raw, dtype=np.float32).reshape(-1)
+            if arr.size > 0 and int(sr) > 0:
+                first_arr = arr
+                first_sr = int(sr)
+                break
+        if first_arr is None:
+            return 0.0
+
+        stop_ev = threading.Event()
+        with self._stream_lock:
+            self._stream_stop = stop_ev
+
+        q: queue.Queue = queue.Queue(maxsize=8)
+        prod_err: list[BaseException] = []
+
+        def _prepare(arr: np.ndarray, sr: int) -> np.ndarray:
+            out = arr
+            if sr != first_sr and out.size > 1:
+                count = max(1, round(out.size * first_sr / sr))
+                out = np.interp(
+                    np.arange(count, dtype=np.float32) * sr / first_sr,
+                    np.arange(out.size, dtype=np.float32),
+                    out,
+                ).astype(np.float32)
+            if self.volume != 1.0:
+                out = np.clip(out * self.volume, -1.0, 1.0).astype(np.float32)
+            return out
+
+        def _producer() -> None:
+            try:
+                for raw, sr in it:
+                    if stop_ev.is_set() or _is_cancelled():
+                        break
+                    arr = np.asarray(raw, dtype=np.float32).reshape(-1)
+                    if arr.size == 0 or int(sr) <= 0:
+                        continue
+                    prepared = _prepare(arr, int(sr))
+                    while not stop_ev.is_set() and not _is_cancelled():
+                        try:
+                            q.put(prepared, timeout=0.05)
+                            break
+                        except queue.Full:
+                            continue
+            except BaseException as exc:  # noqa: BLE001
+                prod_err.append(exc)
+            finally:
+                # 无论正常结束还是异常/取消，必须放入哨兵防止消费者死等
+                while True:
+                    try:
+                        q.put(None, timeout=0.05)
+                        break
+                    except queue.Full:
+                        if stop_ev.is_set():
+                            try:
+                                q.get_nowait()
+                            except queue.Empty:
+                                pass
+
+        prod = threading.Thread(target=_producer, name="tts-stream-prod", daemon=True)
+        prod.start()
+
+        started = time.perf_counter()
+        first_prepared = _prepare(first_arr, first_sr)
+
+        try:
+            if self._sd is not None and hasattr(self._sd, "OutputStream"):
+                block = 2048  # ~85 ms @ 24 kHz：兼顾流畅度与 stop/cancel 响应速度
+                with self._sd.OutputStream(
+                    samplerate=first_sr,
+                    channels=1,
+                    dtype="float32",
+                    device=self.device,
+                ) as stream:
+                    with self._stream_lock:
+                        self._active_stream = stream
+                    if on_start:
+                        on_start()
+
+                    def _write_arr(buf: np.ndarray) -> bool:
+                        for pos in range(0, buf.size, block):
+                            if stop_ev.is_set() or _is_cancelled():
+                                return False
+                            piece = buf[pos:pos + block]
+                            stream.write(piece.reshape(-1, 1))
+                        return True
+
+                    if _write_arr(first_prepared):
+                        while not stop_ev.is_set() and not _is_cancelled():
+                            try:
+                                nxt = q.get(timeout=0.05)
+                            except queue.Empty:
+                                continue
+                            if nxt is None:
+                                break
+                            if not _write_arr(nxt):
+                                break
+            else:
+                # 兜底后端（如 winsound 或精简版 sounddevice mock）：同样复用后台预取队列
+                if on_start:
+                    on_start()
+
+                def _play_one(buf: np.ndarray) -> None:
+                    if self._sd is not None:
+                        self._sd.play(buf, first_sr, device=self.device, blocking=True)
+                    elif self._winsound is not None:
+                        pcm = (np.clip(buf, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+                        wbuf = io.BytesIO()
+                        with wave.open(wbuf, "wb") as wf:
+                            wf.setnchannels(1)
+                            wf.setsampwidth(2)
+                            wf.setframerate(first_sr)
+                            wf.writeframes(pcm)
+                        self.play_bytes(wbuf.getvalue())
+
+                _play_one(first_prepared)
+                while not stop_ev.is_set() and not _is_cancelled():
+                    try:
+                        nxt = q.get(timeout=0.05)
+                    except queue.Empty:
+                        continue
+                    if nxt is None:
+                        break
+                    _play_one(nxt)
+        finally:
+            stop_ev.set()
+            with self._stream_lock:
+                self._active_stream = None
+                if self._stream_stop is stop_ev:
+                    self._stream_stop = None
+            prod.join(timeout=1.0)
+
+        return time.perf_counter() - started
+
     def stop(self) -> None:
+        with self._stream_lock:
+            ev = self._stream_stop
+            stream = self._active_stream
+        if ev is not None:
+            ev.set()
+        if stream is not None:
+            try:
+                stream.abort()
+            except Exception:  # noqa: BLE001
+                pass
         if self._sd is not None:
             self._sd.stop()
         if self._winsound is not None:

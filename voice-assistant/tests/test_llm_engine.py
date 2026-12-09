@@ -491,3 +491,16 @@ class JudgeIntentErrorTests(unittest.TestCase):
         self.assertTrue(client._gate.acquire(timeout=0))
         client._gate.release()
 
+
+class SystemPromptStyleTests(unittest.TestCase):
+    def test_prefers_concise_chinese_and_keeps_racing_acronyms(self):
+        from src.llm_engine import system_prompt
+
+        prompt = system_prompt()
+        self.assertIn("15 到 30 字", prompt)
+        self.assertIn("60 字", prompt)
+        self.assertIn("自然中文赛车口语", prompt)
+        self.assertIn("严禁中英叠词重复", prompt)
+        for acronym in ("TC", "ABS", "DRS"):
+            self.assertIn(acronym, prompt)
+
