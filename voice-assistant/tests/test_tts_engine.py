@@ -589,6 +589,7 @@ class LocalZipvoiceTtsTests(unittest.TestCase):
                 pass
 
         p = Player(enabled=True)
+        p.enabled = True
         p._sd = FakeSd()
         p._backend = "sounddevice"
 

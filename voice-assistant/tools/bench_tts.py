@@ -47,7 +47,7 @@ def _wav_stats(wav_bytes: bytes) -> tuple[float, int, float, float]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="本地 ZipVoice-Distill TTS 延迟与语料实测")
-    parser.add_argument("--model-dir", default=str(ROOT / "models" / "tts"))
+    parser.add_argument("--model-dir", default=str(ROOT.parent / "models" / "tts"))
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--speed", type=float, default=1.0)
     parser.add_argument("--num-steps", type=int, default=4)

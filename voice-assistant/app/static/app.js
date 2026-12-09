@@ -649,7 +649,8 @@
   async function save(patch, hintEl, note) {
     var revision = draftRevision;
     var ids = patch.car_control ? ["ira-cc-on", "ira-cc-verify"]
-      : patch.ai && patch.ai.tts ? ["ira-tts-threads", "ira-tts-speed", "ira-tts-modeldir", "ira-tts-speaker", "ira-tts-url", "ira-tts-key"]
+      : patch.ai && patch.ai.tts && Object.keys(patch.ai.tts).length === 1 && "radio_fx" in patch.ai.tts ? ["ira-tts-radiofx"]
+      : patch.ai && patch.ai.tts ? ["ira-tts-threads", "ira-tts-speed", "ira-tts-modeldir", "ira-tts-steps", "ira-tts-promptwav", "ira-tts-prompttext", "ira-tts-radiofx", "ira-tts-speaker", "ira-tts-url", "ira-tts-key"]
       : patch.ai ? ["ira-ai-on", "ira-ai-preset", "ira-ai-url", "ira-ai-model", "ira-ai-key", "ira-ai-thinking"]
       : patch.overlay ? ["ira-ov-on", "ira-ov-opacity", "ira-ov-corner", "ira-ov-width", "ira-ov-height", "ira-ov-x", "ira-ov-y"]
       : [];
@@ -831,27 +832,32 @@
 
     var engineFields = "";
     var curSteps = Number(ttsCfg.num_steps || 4);
+    var stepOptions = Array.from({ length: 16 }, function (_, i) {
+      var n = i + 1;
+      return '<option value="' + n + '"' + (n === curSteps ? " selected" : "") + '>' +
+        n + (n === 4 ? ' 步 · 推荐' : ' 步') + '</option>';
+    }).join("");
     if (adapter === "local") {
       engineFields = '<div class="ai-form-grid">' +
         field("CPU 线程数", '<input class="ira-input ira-num" id="ira-tts-threads" inputmode="numeric" value="' + esc(String(ttsCfg.num_threads || 4)) + '">', "推荐 4 线程，兼顾合成速度与游戏帧率（1–16）") +
         field("播报语速", '<input class="ira-input ira-num" id="ira-tts-speed" inputmode="decimal" value="' + esc(String(ttsCfg.speed == null ? 1.0 : ttsCfg.speed)) + '">', "默认 1.0 自然语速（范围 0.5–2.0）") +
         field("推理步数", '<select class="ira-select" id="ira-tts-steps">' +
-          '<option value="4"' + (curSteps === 4 ? " selected" : "") + '>4 步 · 标准清晰（推荐）</option>' +
-          '<option value="3"' + (curSteps === 3 ? " selected" : "") + '>3 步 · 极速低延迟（提速约 22%）</option>' +
-          '<option value="2"' + (curSteps === 2 ? " selected" : "") + '>2 步 · 无线电极速（建议配合 Team Radio）</option>' +
+          stepOptions +
         '</select>', "步数越低合成越快；配合下方车队无线电音效可兼顾极速与真实感") +
         field("自定义模型目录（可选）", '<input class="ira-input" id="ira-tts-modeldir" value="' + esc(ttsCfg.model_dir || "") + '" placeholder="留空自动使用 models/tts">', "目录内需含 encoder.int8.onnx、decoder.int8.onnx、vocos_24khz.onnx 与 prompt.wav") +
+        field("参考音频路径", '<input class="ira-input" id="ira-tts-promptwav" value="' + esc(ttsCfg.prompt_wav || "") + '">', "相对路径以模型目录为准。留空使用 prompt.wav。") +
+        field("参考音频逐字稿", '<input class="ira-input" id="ira-tts-prompttext" value="' + esc(ttsCfg.prompt_text || "") + '">', "留空读取模型目录下的 prompt.txt。") +
         "</div>";
     } else if (adapter === "doubao") {
       engineFields = '<div class="ai-form-grid">' +
         field("音色 ID（speaker）", '<input class="ira-input" id="ira-tts-speaker" value="' + esc(ttsCfg.speaker || "") + '" placeholder="例如 multi_female_xiaohe_taiwan_v3_uranus_bigtts">', "填写火山引擎豆包语音合成音色 ID") +
-        field("语音 API Key", '<input class="ira-input" id="ira-tts-key" type="password" autocomplete="off" placeholder="' + (ttsCfg.api_key_set ? "已配置，留空不修改" : "粘贴豆包语音 API Key") + '">', "仅保存在本机 config.local.yaml，不随安装包分发") +
+        field("语音 API Key", '<input class="ira-input" id="ira-tts-key" type="password" autocomplete="off" placeholder="' + (ttsCfg.api_key_set ? "已配置，留空不修改" : "粘贴豆包语音 API Key") + '">', "仅在当前运行期间有效，退出后需重新输入") +
         "</div>";
     } else if (adapter === "openai") {
       engineFields = '<div class="ai-form-grid">' +
         field("服务地址", '<input class="ira-input" id="ira-tts-url" value="' + esc(ttsCfg.base_url || "") + '" placeholder="https://api.openai.com/v1">', "按 POST {base_url}/audio/speech 协议调用") +
         field("音色名称（voice）", '<input class="ira-input" id="ira-tts-speaker" value="' + esc(ttsCfg.voice || ttsCfg.speaker || "") + '" placeholder="例如 alloy / nova">', "填写接口支持的音色名") +
-        field("语音 API Key", '<input class="ira-input" id="ira-tts-key" type="password" autocomplete="off" placeholder="' + (ttsCfg.api_key_set ? "已配置，留空不修改" : "粘贴服务 API Key") + '">', "与大模型密钥分别独立保存") +
+        field("语音 API Key", '<input class="ira-input" id="ira-tts-key" type="password" autocomplete="off" placeholder="' + (ttsCfg.api_key_set ? "已配置，留空不修改" : "粘贴服务 API Key") + '">', "与大模型密钥独立，仅在当前运行期间有效") +
         "</div>";
     } else {
       engineFields = '<p class="ira-hint">关闭语音播报后，AI 工程师的回答与进站反馈仍会实时显示在控制台和游戏内 Overlay 中。</p>';
@@ -942,7 +948,9 @@
         t.speed = Math.round(spdRaw * 100) / 100;
         var stepsVal = parseInt((($("#ira-tts-steps", panel) || {}).value || "4"), 10);
         if (Number.isFinite(stepsVal) && stepsVal >= 1 && stepsVal <= 16) t.num_steps = stepsVal;
-        t.model_dir = ($("#ira-tts-modeldir", panel) || {}).value.trim();
+        t.model_dir = $("#ira-tts-modeldir", panel).value.trim();
+        t.prompt_wav = $("#ira-tts-promptwav", panel).value.trim();
+        t.prompt_text = $("#ira-tts-prompttext", panel).value.trim();
       } else if (selectedTtsAdapter === "doubao") {
         var sp = ($("#ira-tts-speaker", panel) || {}).value.trim();
         t.speaker = sp;
@@ -1109,7 +1117,7 @@
       field("服务预设", '<select class="ira-select" id="ira-ai-preset">' + aiPresetOptions(a.provider) + "</select>", "选择常用服务商自动填入地址，也可继续自定义。") +
       field("模型名", '<div class="ira-model-pick"><select class="ira-select" id="ira-ai-model-select" aria-label="已拉取的模型" hidden></select><input class="ira-input" id="ira-ai-model" aria-label="模型名（可手动填写）" value="' + esc(a.model || "") + '" placeholder="例如 deepseek-chat"><button class="ira-btn" type="button" id="ira-ai-models">拉取模型</button></div><span class="ira-model-out" id="ira-ai-models-out" role="status"></span>', "使用已保存的地址和密钥拉取，或直接手填模型名。") +
       field("接口地址", '<input class="ira-input" id="ira-ai-url" value="' + esc(a.base_url || "") + '" placeholder="https://api.deepseek.com">', "兼容 OpenAI Chat Completions 协议。") +
-      field("API Key", '<input class="ira-input" id="ira-ai-key" type="password" autocomplete="off" placeholder="' + (a.api_key_set ? "已配置，留空不修改" : "粘贴你的 API Key") + '">', "仅保存在本机，绝不随安装包或诊断日志外发。") +
+      field("API Key", '<input class="ira-input" id="ira-ai-key" type="password" autocomplete="off" placeholder="' + (a.api_key_set ? "已配置，留空不修改" : "粘贴你的 API Key") + '">', "仅在当前运行期间有效。也可通过环境变量 LITTLE_NAVIGATOR_AI_KEY 提供。") +
       '</div>' +
       '<div class="ira-row settings-actions">' +
       '  <button class="ira-btn ira-btn-primary" id="ira-ai-save" type="button">保存模型设置</button>' +

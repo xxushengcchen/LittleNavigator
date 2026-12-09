@@ -60,3 +60,11 @@
 补齐上面四项后，本文件会升级为完整清单，并在
 [ASSETS-LICENSE.md](../ASSETS-LICENSE.md) 与 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)
 中引用具体版本锚点；在此之前，本项目的对外表述保持「来源已声明、授权凭据待补」。
+
+### 本地 TTS（1.6.7 起）
+
+- ZipVoice-Distill int8（Emilia 中英双语）来自 [sherpa-onnx 模型发行页](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models)。预训练权重采用 CC BY-NC，见 [ZipVoice 模型卡](https://huggingface.co/k2-fsa/ZipVoice)。
+- [Vocos ONNX 声码器](https://github.com/k2-fsa/sherpa-onnx/releases/tag/vocoder-models) 来自 sherpa-onnx。原始项目及许可见 [Vocos](https://github.com/gemelo-ai/vocos)。
+- eSpeak NG 数据随上游模型分发。见 [eSpeak NG 源码与许可](https://github.com/espeak-ng/espeak-ng)。
+- tokens.txt 和 lexicon.txt 来自模型压缩包。英文词典来自同一模型发行页，赛车补充词典由本项目下载脚本生成。
+- prompt.wav 和 prompt.txt 由下载脚本从压缩包附带的 test_wavs 初始化。自定义参考音时请使用自己有权使用的录音。

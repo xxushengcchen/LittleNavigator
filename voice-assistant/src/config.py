@@ -5,7 +5,6 @@ import copy
 import math
 import os
 import pathlib
-import shutil
 import sys
 from typing import Any
 
@@ -77,7 +76,9 @@ def migrate_user_data(destination: pathlib.Path) -> None:
     old, new = runtime_dir() / "config.local.yaml", destination / "config.local.yaml"
     if old.is_file() and not new.exists() and old.resolve() != new.resolve():
         new.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(old, new)
+        previous = yaml.safe_load(old.read_text(encoding="utf-8")) or {}
+        new.write_text(yaml.safe_dump(without_api_keys(previous), allow_unicode=True,
+                                      sort_keys=False), encoding="utf-8")
 
 
 DEFAULTS: dict[str, Any] = {
@@ -119,7 +120,7 @@ DEFAULTS: dict[str, Any] = {
         "verify": True,        # 发送后回读 PitSvFlags 确认真的生效
     },
     # AI 比赛工程师（大模型理解语义 + 实时遥测回答 + 本地离线/云端 TTS 播报）。
-    # api_key 刻意不写入发行版 config.yaml，密钥走 config.local.yaml 或环境变量
+    # 密钥仅保留在当前进程，支持界面输入或环境变量。
     # LITTLE_NAVIGATOR_AI_KEY。
     "ai": {
         "enabled": False,
@@ -238,9 +239,23 @@ def load(path: str | pathlib.Path | None = None) -> dict:
     return cfg
 
 
+def without_api_keys(data: dict) -> dict:
+    """Strip legacy credentials before loading or persisting user settings."""
+    if not isinstance(data, dict):
+        raise ValueError("配置内容必须为对象")
+    clean = copy.deepcopy(data)
+    ai = clean.get("ai")
+    if isinstance(ai, dict):
+        ai.pop("api_key", None)
+        tts = ai.get("tts")
+        if isinstance(tts, dict):
+            tts.pop("api_key", None)
+    return clean
+
+
 def compose(user: dict, path: str | pathlib.Path | None = None) -> dict:
     """把用户层合成为一份完整配置并在返回前校验。"""
-    cfg = _merge(DEFAULTS, user)
+    cfg = _merge(DEFAULTS, without_api_keys(user))
     managed = path is None and installed_mode()
     if managed:
         data = data_dir()
@@ -260,6 +275,9 @@ def _apply_ai_env(cfg: dict) -> None:
     key = os.environ.get("LITTLE_NAVIGATOR_AI_KEY")
     if key:
         cfg.setdefault("ai", {})["api_key"] = key
+    tts_key = os.environ.get("LITTLE_NAVIGATOR_TTS_KEY")
+    if tts_key:
+        cfg["ai"]["tts"]["api_key"] = tts_key
 
 
 def _ai_learn_dir(origin: pathlib.Path | None = None) -> pathlib.Path:

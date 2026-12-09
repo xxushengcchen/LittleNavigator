@@ -520,6 +520,7 @@ class R12WinsoundFallbackTests(unittest.TestCase):
             fake_ws = FakeWinsound()
             player._sd = None
             player._winsound = fake_ws
+            player.enabled = True
             started = threading.Event()
             with patch("src.player.time.sleep") as sleep:
                 player.play_many([p1, p2], gap_ms=60,
@@ -565,6 +566,7 @@ class R14SelftestDeviceAndFormatTests(unittest.TestCase):
                    side_effect=lambda d: probe_calls.append(d)), \
              patch("src.listener.input_format",
                    return_value=(48000, 1)), \
+             patch("src.listener._sd", FakeSd()), \
              patch.dict(sys.modules, {"sounddevice": FakeSd(),
                                       "tools.asr_models": fake_asr_mod}), \
              patch("builtins.print"):

@@ -1,6 +1,6 @@
 """用豆包 TTS 合成 ASR 对比测试音频。
 
-来源：voice-assistant/intents_examples.yaml 的短语库 + 人工越界句。
+可传入自备的问句 YAML，也可使用内置的越界样例。
 产物：models/test-audio/*.wav（16k 单声道 s16）+ manifest.jsonl。
 
 用法（PowerShell，密钥只走环境变量）：
@@ -48,9 +48,9 @@ NEGATIVES = [
 ]
 
 
-def load_phrases() -> list[tuple[str, str, bool]]:
+def load_phrases(path=None) -> list[tuple[str, str, bool]]:
     """→ [(意图, 短语, 是否越界)]"""
-    data = yaml.safe_load((ROOT / "intents_examples.yaml").read_text(encoding="utf-8"))
+    data = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path else {}
     out: list[tuple[str, str, bool]] = []
     for intent, spec in data.items():
         examples = (spec or {}).get("examples") or []
@@ -79,6 +79,7 @@ def main() -> int:
     ap.add_argument("--rush-rate", type=int, default=30, help="加速版的 speech_rate")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--api-key", default=None)
+    ap.add_argument("--phrases", type=pathlib.Path, help="可选的问句 YAML（意图名称 → examples 列表）")
     args = ap.parse_args()
 
     api_key = args.api_key or os.environ.get("DOUBAO_API_KEY")
@@ -94,7 +95,7 @@ def main() -> int:
             print(f"未知音色 {v}，可选：{list(VOICES)}", file=sys.stderr)
             return 2
 
-    phrases = load_phrases()
+    phrases = load_phrases(args.phrases) if args.phrases else load_phrases()
     jobs: list[tuple[str, str, bool, str, int]] = []   # 意图, 短语, neg, voice, rate
     for i, (intent, phrase, neg) in enumerate(phrases):
         for v in wanted_voices:

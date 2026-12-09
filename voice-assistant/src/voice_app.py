@@ -53,8 +53,14 @@ def main(argv: list[str] | None = None) -> int:
                     help="把一条 wav 当成「刚说完的话」走完整链路（无麦克风也能验证集成）")
     args = ap.parse_args(argv)
 
-    import sounddevice as sd
+    if args.list_devices or args.selftest:
+        from .listener import _sounddevice
 
+        try:
+            sd = _sounddevice()
+        except RuntimeError as exc:
+            print(f"✗ {exc}")
+            return 2
     if args.list_devices:
         print(sd.query_devices())
         return 0
@@ -154,7 +160,7 @@ def _run_with_assistant(asst, cfg, args, model, threads) -> int:
         _followup_after_rule(asst, rec, text, "voice", meta)
         print()
 
-    listener = PttListener(asr, cfg, on_result, is_busy=lambda: asst.busy)
+    listener = PttListener(asr, cfg, on_result, is_busy=lambda: asst.busy or asst.player.streaming)
     try:
         listener.start()
         while True:
@@ -162,8 +168,9 @@ def _run_with_assistant(asst, cfg, args, model, threads) -> int:
     except KeyboardInterrupt:
         print()
     finally:
+        asst.cancel_ai()
+        asst.player.stop()
         listener.stop()
-        asst.close()
     s = listener.stats
     print(f"结束。触发 {s['segments']} 次，播报中忽略 {s['ignored_busy']} 次，"
           f"误触 {s['too_short']} 次，出错 {s['errors']} 次。")

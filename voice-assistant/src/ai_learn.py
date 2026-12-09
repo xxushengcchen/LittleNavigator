@@ -18,6 +18,7 @@ import re
 import uuid
 from difflib import SequenceMatcher
 
+from .answer_checks import check_numbers
 from .phrase_match import normalize
 from .race_context import ALLOWED_FIELDS
 
@@ -450,7 +451,7 @@ class LearnStore:
             # 缺这个字段时保守处理：静态知识可能依赖会过期的数值，
             # 除非明确标记 dynamic=false，否则不入库。
             return "rejected"
-        if not answer.strip():
+        if not answer.strip() or check_numbers(answer, {}, ""):
             return "rejected"
         if (review_id is not None
                 and self._find_by_review_id(self._knowledge_path,

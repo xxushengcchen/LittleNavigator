@@ -67,7 +67,7 @@ def sanitize_release_config(text: str) -> tuple[str, list[str]]:
     """发行前把工作区 config.yaml 收敛成安全配置。
 
     - 内联密钥（api_key/token/secret/password 等非空字面值）直接失败：这类
-      值必须走 config.local.yaml 或环境变量，不能随安装包分发。
+      值必须走 环境变量或当前会话，不能随安装包分发。
     - ai / car_control 的 enabled 危险开关强制改 false（构建仍继续，但会打印
       警告），避免维护者临时改配置后误发“默认开启改车/AI”的包。
     """
@@ -130,7 +130,7 @@ def sanitize_release_config(text: str) -> tuple[str, list[str]]:
         if leftover:
             raise ReleaseConfigError(
                 "发行配置包含内联密钥：" + ", ".join(sorted(set(leftover)))
-                + "。请改用 config.local.yaml 或环境变量。")
+                + "。请改用 环境变量或当前会话。")
         changed = False
         for sec in _DANGEROUS_SECTIONS:
             block = parsed.get(sec)
@@ -144,7 +144,7 @@ def sanitize_release_config(text: str) -> tuple[str, list[str]]:
     if leaked:
         raise ReleaseConfigError(
             "发行配置含未清空的内联密钥字段：" + "、".join(sorted(set(leaked)))
-            + "；请改用 config.local.yaml 或环境变量，不要随安装包分发")
+            + "；请改用 环境变量或当前会话，不要随安装包分发")
     return "\n".join(out), warnings
 
 
@@ -235,6 +235,27 @@ def copy_tree(src: pathlib.Path, dst: pathlib.Path) -> int:
     return sum(1 for _ in dst.rglob("*") if _.is_file())
 
 
+def check_release_tts_assets(model_root: pathlib.Path, config: str) -> None:
+    import yaml
+
+    tts = (yaml.safe_load(config).get("ai") or {}).get("tts") or {}
+    if tts.get("adapter") != "local":
+        return
+    if tts.get("model_dir") or tts.get("prompt_wav") or tts.get("prompt_text"):
+        raise ReleaseConfigError("发行版必须使用随包 models/tts 和默认参考音色")
+    sys.path.insert(0, str(VA))
+    from src.tts_engine import _resolve_local_assets
+
+    assets = _resolve_local_assets(model_root)
+    for name in ("phontab", "phondata", "phonindex", "intonations"):
+        path = assets["data_dir"] / name
+        if not path.is_file() or not path.stat().st_size:
+            raise ReleaseConfigError(f"TTS eSpeak 数据缺失：{path}")
+    for key in ("encoder", "decoder", "vocoder", "tokens", "lexicon", "prompt_wav"):
+        if not assets[key].stat().st_size:
+            raise ReleaseConfigError(f"TTS 模型资产为空：{assets[key]}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -251,6 +272,10 @@ def main() -> int:
         print("配置检查通过：无内联密钥，ai/car_control 危险开关已强制关闭。")
         return 0
 
+    release_config = make_config()
+    tts_src = PROJ / "models" / "tts"
+    if not args.no_assets:
+        check_release_tts_assets(tts_src, release_config)
     dist = args.dist_root.resolve()
     if not dist.is_relative_to((PROJ / 'build').resolve()) or dist == (PROJ / 'build').resolve():
         raise ValueError('发行目录必须位于本项目 build 的子目录内')
@@ -275,7 +300,7 @@ def main() -> int:
          str(PKG / "xiaoxiao.spec")], cwd=str(VA))
 
     # ---- 铺配置与本地模型 ----
-    (out_dir / "config.yaml").write_text(make_config(), encoding="utf-8")
+    (out_dir / "config.yaml").write_text(release_config, encoding="utf-8")
     (out_dir / "使用说明.txt").write_text(readme(), encoding="utf-8")
     shutil.copy2(VA / "VERSION", out_dir / "VERSION")
     for notice in ("LICENSE", "LICENSE-CHANGE.md", "ASSETS-LICENSE.md",
@@ -292,10 +317,10 @@ def main() -> int:
     if not args.no_assets:
         print("铺本地 ASR 与离线 TTS 模型…")
         n1 = copy_tree(PROJ / "models" / "sense-voice", out_dir / "models" / "sense-voice")
-        tts_src = PROJ / "models" / "tts"
-        n_tts = copy_tree(tts_src, out_dir / "models" / "tts") if tts_src.is_dir() else 0
-        tts_info = f" / 本地 TTS {n_tts} 个" if n_tts else "（未检测到 models/tts，暂跳过）"
-        print(f"本地 ASR 模型 {n1} 个文件{tts_info}")
+        tts_out = out_dir / "models" / "tts"
+        n_tts = copy_tree(tts_src, tts_out) if tts_src.is_dir() else 0
+        check_release_tts_assets(tts_out, release_config)
+        print(f"本地 ASR 模型 {n1} 个文件 / 本地 TTS {n_tts} 个文件")
 
     total = sum(f.stat().st_size for f in out_dir.rglob("*") if f.is_file())
     print(f"\n发行目录：{out_dir}")

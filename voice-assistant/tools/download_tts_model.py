@@ -313,8 +313,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="下载并校验本地 ZipVoice-Distill TTS 模型")
     parser.add_argument(
         "--dest",
-        default=str(ROOT / "models" / "tts"),
-        help="目标模型目录（默认 voice-assistant/models/tts）",
+        default=str(ROOT.parent / "models" / "tts"),
+        help="目标模型目录（默认仓库根目录下的 models/tts）",
     )
     parser.add_argument(
         "--mirror",

@@ -14,9 +14,9 @@
 
 ## 参数怎样对应代码
 
-模型接口地址对应 `ai.base_url`，模型名对应 `ai.model`，模型 Key 对应 `ai.api_key`。软件在基础地址后补 `/chat/completions`，发送 Bearer 鉴权的非流式请求。v1.6.0 起，保存接口地址与 Key 后可以拉取服务商返回的模型列表并选择；拉取失败时可手动填写模型名。旧版 DeepSeek 预设可能包含旧模型名，按首页提示手动修改。
+模型接口地址对应 `ai.base_url`，模型名对应 `ai.model`，模型 Key 可在界面输入，或由 LITTLE_NAVIGATOR_AI_KEY 环境变量提供。软件在基础地址后补 `/chat/completions`，发送 Bearer 鉴权的非流式请求。v1.6.0 起，保存接口地址与 Key 后可以拉取服务商返回的模型列表并选择；拉取失败时可手动填写模型名。旧版 DeepSeek 预设可能包含旧模型名，按首页提示手动修改。
 
-豆包模式对应 `ai.tts.adapter: doubao`，音色 ID 对应 `ai.tts.speaker`，语音 Key 对应 `ai.tts.api_key`。软件内置 HTTP 单向流式地址 `https://openspeech.bytedance.com/api/v3/tts/unidirectional`，使用 `X-Api-Key` 和 `X-Api-Resource-Id` 鉴权；默认资源 `seed-tts-2.0`。当前界面不提供资源 ID 选择，因此首页步骤使用语音合成 2.0 公版音色。不要照抄旧版 AppID/Access Token 教程到此界面。
+豆包模式对应 `ai.tts.adapter: doubao`，音色 ID 对应 `ai.tts.speaker`，语音 Key 可在界面输入，或由 LITTLE_NAVIGATOR_TTS_KEY 环境变量提供。软件内置 HTTP 单向流式地址 `https://openspeech.bytedance.com/api/v3/tts/unidirectional`，使用 `X-Api-Key` 和 `X-Api-Resource-Id` 鉴权；默认资源 `seed-tts-2.0`。当前界面不提供资源 ID 选择，因此首页步骤使用语音合成 2.0 公版音色。不要照抄旧版 AppID/Access Token 教程到此界面。
 
 ## 如何验证
 
@@ -46,3 +46,5 @@
 - [豆包语音新版控制台入门](https://docs.volcengine.com/docs/DoubaoVoice/QuickStartNewConsole?lang=zh) · [HTTP 单向流式接口](https://docs.volcengine.com/docs/DoubaoVoice/unidirectional-streaming-text-to-speech-http?lang=zh)
 
 软件侧依据：`voice-assistant/app/static/app.js` 的 AI/TTS 表单与保存处理、`voice-assistant/src/config.py` 的默认参数、`voice-assistant/src/llm_engine.py` 与 `voice-assistant/src/tts_engine.py` 的请求实现。
+
+界面输入的凭据仅在当前进程中生效。切换接口地址或服务商后请重新输入对应的密钥。

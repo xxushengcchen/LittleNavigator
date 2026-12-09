@@ -65,7 +65,7 @@ car_control:
 #  AI 比赛工程师与语音合成（默认关闭 AI，启用前请在界面填写接口与密钥）
 # ---------------------------------------------------------------------------
 #  api_key 不要写在这里——本文件随安装包分发。
-#  密钥写到同目录的 config.local.yaml，或设环境变量 LITTLE_NAVIGATOR_AI_KEY。
+#  密钥仅在当前进程中生效。可在界面输入，或用 LITTLE_NAVIGATOR_AI_KEY / LITTLE_NAVIGATOR_TTS_KEY。
 #  硬上限：timeout_s <= 3.0，tts.timeout_s <= 2.5，max_tokens <= 300，max_answer_chars <= 60。
 ai:
   enabled: false

@@ -3,6 +3,7 @@ import collections
 import io
 import json
 import time
+import threading
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -39,6 +40,7 @@ def _service(tmp_path):
         connected=True, t=time.time(), laps_of_fuel=6.2, laps_remain=5,
     )
     assistant = Assistant.__new__(Assistant)
+    assistant._ai_request_lock = threading.Lock()
     assistant.cfg = config
     assistant.out = io.StringIO()
     assistant.live = {}

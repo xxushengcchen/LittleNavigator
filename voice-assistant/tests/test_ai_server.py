@@ -1,4 +1,5 @@
 import json
+import os
 import pathlib
 import tempfile
 import threading
@@ -23,6 +24,10 @@ class KeyIsolationTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = pathlib.Path(self.tmp.name).resolve()
+        env = unittest.mock.patch.dict(os.environ, LITTLE_NAVIGATOR_AI_KEY=self.SECRET,
+                                       LITTLE_NAVIGATOR_TTS_KEY=self.SECRET)
+        env.start()
+        self.addCleanup(env.stop)
         (self.root / "config.yaml").write_text(
             yaml.safe_dump({"ai": {"enabled": True, "base_url": "http://x",
                                    "model": "m"}}), encoding="utf-8")

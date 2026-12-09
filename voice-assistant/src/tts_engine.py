@@ -248,10 +248,9 @@ def normalize_local_tts_text(text: str, *, keep_racing_english: bool = False) ->
 
     # 2.5 弯道/车型编号逐位口语化（130R -> 幺三零 R、103R -> 幺零三 R、720S -> 七二零 S、Porsche 911 -> Porsche 九幺幺）
     out = re.sub(
-        r"(?<![A-Za-z0-9])(\d{3})([RS])(?![A-Za-z0-9])",
-        lambda m: f"{_digits_to_cn_code(m.group(1))} {m.group(2).upper()}",
+        r"(?<![A-Za-z0-9.])(\d{3})([RS])(?![A-Za-z0-9])",
+        lambda m: f"{_digits_to_cn_code(m.group(1))} {m.group(2)}",
         out,
-        flags=re.IGNORECASE,
     )
     out = re.sub(
         rf"({_CAR_BRAND_RE})\s+(\d{{3}})(?![\d.])",
@@ -307,10 +306,10 @@ def normalize_local_tts_text(text: str, *, keep_racing_english: bool = False) ->
 
     # 5. 紧跟数字的计量单位
     out = re.sub(r"km\s*/\s*h", "公里每小时", out, flags=re.IGNORECASE)
-    out = re.sub(r"\bmph\b", "英里每小时", out, flags=re.IGNORECASE)
-    out = re.sub(r"\bkpa\b", "千帕", out, flags=re.IGNORECASE)
-    out = re.sub(r"\bpsi\b", "胎压", out, flags=re.IGNORECASE)
-    out = re.sub(r"\brpm\b", "转", out, flags=re.IGNORECASE)
+    for unit, spoken_unit in (("mph", "英里每小时"), ("kpa", "千帕"),
+                              ("psi", "磅每平方英寸"), ("rpm", "转每分钟")):
+        out = re.sub(rf"(?<![A-Za-z]){unit}(?![A-Za-z])", spoken_unit, out,
+                     flags=re.IGNORECASE)
     out = re.sub(r"(?:℃|°\s*C|°)", "度", out, flags=re.IGNORECASE)
     out = re.sub(r"(\d+(?:\.\d+)?)\s*ms(?![A-Za-z])", r"\1毫秒", out, flags=re.IGNORECASE)
     out = re.sub(r"(\d+(?:\.\d+)?)\s*kg(?![A-Za-z])", r"\1公斤", out, flags=re.IGNORECASE)
@@ -369,14 +368,17 @@ def _split_overlong_clause(clause: str, max_bytes: int = _LOCAL_MAX_CLAUSE_BYTES
         if ws > 0:
             cut = ws
         else:
+            boundary = cut
             while (
-                cut > 1
-                and rest[cut - 1].isascii()
-                and rest[cut - 1].isalnum()
-                and rest[cut].isascii()
-                and rest[cut].isalnum()
+                boundary > cut // 2
+                and rest[boundary - 1].isascii()
+                and rest[boundary - 1].isalnum()
+                and rest[boundary].isascii()
+                and rest[boundary].isalnum()
             ):
-                cut -= 1
+                boundary -= 1
+            if boundary > cut // 2:
+                cut = boundary
         head = rest[:cut].strip()
         if head:
             parts.append(head)
@@ -394,7 +396,7 @@ def _split_local_tts_chunks(text: str) -> list[tuple[str, float]]:
     防止 C++ 侧暗中二次拆段或按字节硬切。
     """
     s = (text or "").strip()
-    if not s:
+    if not s or not any(ch.isalnum() for ch in s):
         return []
     raw_clauses = [m.group(0).strip() for m in _LOCAL_CLAUSE_RE.finditer(s) if m.group(0).strip()]
     if not raw_clauses:
@@ -706,11 +708,56 @@ def _resolve_local_assets(model_dir: pathlib.Path,
         "tokens": tokens,
         "lexicon": lexicon,
         "lexicons": lexicons,
-        "has_en_lexicon": len(lexicons) > 1,
+        "has_en_lexicon": (model_dir / "lexicon-en-us.txt").is_file(),
         "data_dir": data_dir,
         "prompt_wav": prompt_wav,
         "prompt_text": prompt_text,
     }
+
+
+
+def _espeak_data_path(path: pathlib.Path) -> str:
+    if sys.platform != "win32":
+        return str(path)
+    import os
+
+    try:
+        relative = os.path.relpath(path)
+    except ValueError:
+        relative = ""
+    for candidate in (str(path), relative):
+        if candidate and candidate.encode("utf-8").decode("mbcs", errors="replace") == candidate:
+            return candidate
+    raise TtsError("eSpeak 数据路径无法由当前 Windows 代码页读取，请从程序目录启动")
+
+
+def _write_native_extra_lexicon(assets: dict, dest: pathlib.Path) -> bool:
+    """Convert optional word dictionaries into the format expected by ZipVoice."""
+    tokens = {line.rsplit(maxsplit=1)[0] for line in
+              assets["tokens"].read_text(encoding="utf-8").splitlines()
+              if len(line.split()) >= 2}
+    words = {line.split(maxsplit=1)[0].lower()
+             for line in assets["lexicon"].read_text(encoding="utf-8").splitlines()
+             if line.strip()}
+    found = False
+    with dest.open("w", encoding="utf-8") as out:
+        for path in (assets.get("lexicons") or [])[1:]:
+            for line in path.read_text(encoding="utf-8-sig").splitlines():
+                if not line.strip() or line.lstrip().startswith("#"):
+                    continue
+                if "||" in line:
+                    word, phones = line.split("||", 1)
+                    word, phones = word.strip().lower(), phones.split()
+                else:
+                    word, *phones = line.lower().split(maxsplit=1)
+                    phones = phones[0].split() if phones else []
+                if (not word or any(ch.isspace() for ch in word) or word in words
+                        or not phones or any(phone not in tokens for phone in phones)):
+                    continue
+                out.write(f"{word} {' '.join(phones)}\n")
+                words.add(word)
+                found = True
+    return found
 
 
 def _create_sherpa_zipvoice(assets: dict, num_threads: int):
@@ -723,30 +770,37 @@ def _create_sherpa_zipvoice(assets: dict, num_threads: int):
     if not hasattr(sherpa_onnx, "OfflineTtsZipvoiceModelConfig"):
         raise TtsError("当前 sherpa-onnx 版本过旧，不支持 ZipVoice，请升级至 >=1.13.6")
 
-    lexicons = assets.get("lexicons") or [assets["lexicon"]]
-    lexicon_arg = ",".join(str(p) for p in lexicons)
+    import tempfile
 
-    cfg = sherpa_onnx.OfflineTtsConfig(
-        model=sherpa_onnx.OfflineTtsModelConfig(
-            zipvoice=sherpa_onnx.OfflineTtsZipvoiceModelConfig(
-                tokens=str(assets["tokens"]),
-                encoder=str(assets["encoder"]),
-                decoder=str(assets["decoder"]),
-                vocoder=str(assets["vocoder"]),
-                data_dir=str(assets["data_dir"]),
-                lexicon=lexicon_arg,
-                feat_scale=0.1,
-                t_shift=0.5,
-                target_rms=0.1,
-                guidance_scale=1.0,
+    data_dir = _espeak_data_path(assets["data_dir"])
+    with tempfile.TemporaryDirectory(prefix="ln-lexicon-") as temp:
+        extra = pathlib.Path(temp) / "extra.txt"
+        lexicons = [assets["lexicon"]]
+        if len(assets.get("lexicons", [])) > 1 and _write_native_extra_lexicon(assets, extra):
+            lexicons.append(extra)
+        lexicon_arg = ",".join(str(p) for p in lexicons)
+
+        cfg = sherpa_onnx.OfflineTtsConfig(
+            model=sherpa_onnx.OfflineTtsModelConfig(
+                zipvoice=sherpa_onnx.OfflineTtsZipvoiceModelConfig(
+                    tokens=str(assets["tokens"]),
+                    encoder=str(assets["encoder"]),
+                    decoder=str(assets["decoder"]),
+                    vocoder=str(assets["vocoder"]),
+                    data_dir=data_dir,
+                    lexicon=lexicon_arg,
+                    feat_scale=0.1,
+                    t_shift=0.5,
+                    target_rms=0.1,
+                    guidance_scale=1.0,
+                ),
+                num_threads=int(num_threads),
+                provider="cpu",
+                debug=False,
             ),
-            num_threads=int(num_threads),
-            provider="cpu",
-            debug=False,
-        ),
-        max_num_sentences=1,
-    )
-    return sherpa_onnx.OfflineTts(cfg)
+            max_num_sentences=1,
+        )
+        return sherpa_onnx.OfflineTts(cfg)
 
 
 def _local_asset_fingerprint(assets: dict, num_threads: int) -> tuple:
@@ -758,10 +812,16 @@ def _local_asset_fingerprint(assets: dict, num_threads: int) -> tuple:
         (str(p.resolve()), p.stat().st_mtime_ns)
         for p in (assets.get("lexicons") or [assets["lexicon"]])
     )
+    def file_signature(p):
+        st = p.stat()
+        return str(p.resolve()), st.st_mtime_ns, st.st_size
+
     return (
         str(enc.resolve()), enc.stat().st_mtime_ns,
         str(dec.resolve()), dec.stat().st_mtime_ns,
-        str(assets["vocoder"].resolve()),
+        file_signature(assets["vocoder"]),
+        file_signature(assets["tokens"]),
+        tuple(file_signature(p) for p in sorted(assets["data_dir"].rglob("*")) if p.is_file()),
         lex_sig,
         str(pw.resolve()), pw.stat().st_mtime_ns,
         assets["prompt_text"],
@@ -769,16 +829,17 @@ def _local_asset_fingerprint(assets: dict, num_threads: int) -> tuple:
     )
 
 
-def _get_cached_local_engine(assets: dict, num_threads: int):
+def _get_cached_local_engine(assets: dict, num_threads: int, *, key=None):
     """按模型与参考音指纹缓存 (OfflineTts, prompt_samples, prompt_sr, prompt_text)。"""
-    key = _local_asset_fingerprint(assets, num_threads)
+    if key is None:
+        key = _local_asset_fingerprint(assets, num_threads)
     with _LOCAL_CACHE_LOCK:
         cached = _LOCAL_CACHE.get(key)
         if cached is not None:
             return cached
         tts = _create_sherpa_zipvoice(assets, num_threads)
         prompt_samples, prompt_sr = _read_wav_mono_float32(assets["prompt_wav"])
-        bundle = (tts, prompt_samples, prompt_sr, assets["prompt_text"])
+        bundle = (tts, prompt_samples, prompt_sr, assets["prompt_text"], threading.Lock())
         _LOCAL_CACHE.clear()   # 只保留当前一套，避免切换目录时内存常驻多份模型
         _LOCAL_CACHE[key] = bundle
         with _LOCAL_AUDIO_CACHE_LOCK:
@@ -886,7 +947,6 @@ class TtsEngine:
         self.timeout_s = const.clamp(
             self.config.get("timeout_s", const.TTS_DEADLINE_HARD_MAX),
             const.TTS_DEADLINE_HARD_MAX, "ai.tts.timeout_s")
-        self._local_lock = threading.Lock()
 
     # ------------------------------------------------------------------
     def _require(self, *keys: str) -> None:
@@ -966,10 +1026,16 @@ class TtsEngine:
         num_steps = int(self.config.get("num_steps") or 4)
         radio_fx = bool(self.config.get("radio_fx"))
 
-        # 先尝试加载/复用模型缓存（若模型或参考音变更会自动清空短句音频缓存）
+        if cancelled is not None and cancelled():
+            return
+        chunks = _split_local_tts_chunks(spoken)
+        if not chunks:
+            raise TtsError("文本不含可读内容")
+
         try:
-            tts, prompt_samples, prompt_sr, prompt_text = _get_cached_local_engine(
-                assets, num_threads)
+            model_key = _local_asset_fingerprint(assets, num_threads)
+            tts, prompt_samples, prompt_sr, prompt_text, generate_lock = _get_cached_local_engine(
+                assets, num_threads, key=model_key)
         except TtsError:
             raise
         except Exception as exc:  # noqa: BLE001
@@ -977,30 +1043,24 @@ class TtsEngine:
 
         cacheable = len(spoken) <= _LOCAL_AUDIO_CACHE_MAX_CHARS
         audio_key = (
-            _local_asset_fingerprint(assets, num_threads),
+            model_key,
             spoken,
-            round(speed, 4),
+            speed,
             num_steps,
             radio_fx,
         )
         if cacheable:
             cached = _cache_get_local_audio(audio_key)
             if cached is not None:
-                yield cached
+                if cancelled is None or not cancelled():
+                    yield cached
                 return
-
-        chunks = _split_local_tts_chunks(spoken)
-        if not chunks:
-            raise TtsError("文本为空")
 
         total = len(chunks)
         accumulated: list[np.ndarray] = []
         out_sr = 24000
-        completed_all = True
-
         for idx, (chunk_text, pause_s) in enumerate(chunks):
             if cancelled is not None and cancelled():
-                completed_all = False
                 return
             core_len = len(re.sub(r"[\s，。！？、；：,.!?;:]+", "", chunk_text))
             needs_extra = (core_len <= 3) or bool(re.search(r"[A-Za-z]", chunk_text))
@@ -1008,7 +1068,9 @@ class TtsEngine:
             base_speed = round(max(0.5, min(1.5, speed * safe_speed)), 4)
             eff_speed = min(base_speed, safe_speed) if core_len <= 8 else base_speed
             try:
-                with self._local_lock:
+                with generate_lock:
+                    if cancelled is not None and cancelled():
+                        return
                     audio = tts.generate(
                         chunk_text,
                         prompt_text=prompt_text,
@@ -1031,8 +1093,10 @@ class TtsEngine:
             except Exception as exc:  # noqa: BLE001
                 raise TtsError(f"本地语音合成失败：{exc}") from exc
 
+            if cancelled is not None and cancelled():
+                return
             if audio is None or len(audio.samples) == 0:
-                continue
+                raise TtsError(f"第 {idx + 1} 个语音分块没有音频")
 
             sr = int(audio.sample_rate)
             out_sr = sr
@@ -1044,8 +1108,8 @@ class TtsEngine:
                 is_first=is_first,
                 is_last=is_last,
             )
-            if seg.size == 0:
-                continue
+            if not seg.size or not np.all(np.isfinite(seg)) or np.max(np.abs(seg)) <= 1e-6:
+                raise TtsError(f"第 {idx + 1} 个语音分块无有效音频")
             if radio_fx:
                 seg = apply_team_radio_fx_chunk(
                     seg, sr, is_first=is_first, is_last=is_last, chunk_index=idx)
@@ -1061,7 +1125,7 @@ class TtsEngine:
                 accumulated.append(seg)
             yield seg, sr
 
-        if cacheable and completed_all and accumulated:
+        if cacheable and accumulated and (cancelled is None or not cancelled()):
             full = accumulated[0] if len(accumulated) == 1 else np.concatenate(accumulated).astype(np.float32)
             _cache_put_local_audio(audio_key, full, out_sr)
 
@@ -1089,9 +1153,9 @@ class TtsEngine:
         rendered: list[tuple[np.ndarray, float]] = []
         out_sr = 24000
         try:
-            tts, prompt_samples, prompt_sr, prompt_text = _get_cached_local_engine(
+            tts, prompt_samples, prompt_sr, prompt_text, generate_lock = _get_cached_local_engine(
                 assets, num_threads)
-            with self._local_lock:
+            with generate_lock:
                 for chunk_text, pause_s in chunks:
                     core_len = len(re.sub(r"[\s，。！？、；：,.!?;:]+", "", chunk_text))
                     needs_extra = (core_len <= 3) or bool(re.search(r"[A-Za-z]", chunk_text))
@@ -1116,9 +1180,11 @@ class TtsEngine:
                             speed=safe_speed,
                             num_steps=num_steps,
                         )
-                    if audio is not None and len(audio.samples) > 0:
-                        out_sr = int(audio.sample_rate)
-                        rendered.append((np.asarray(audio.samples, dtype=np.float32), pause_s))
+                    samples = np.asarray(audio.samples, dtype=np.float32) if audio is not None else np.array([])
+                    if not samples.size or not np.all(np.isfinite(samples)) or np.max(np.abs(samples)) <= 1e-6:
+                        raise TtsError("语音分块无有效音频")
+                    out_sr = int(audio.sample_rate)
+                    rendered.append((samples, pause_s))
         except TtsError:
             raise
         except Exception as exc:  # noqa: BLE001
@@ -1223,7 +1289,7 @@ class TtsEngine:
                 prompt_text_cfg=str(self.config.get("prompt_text") or ""),
             )
             return {"ready": True, "model_dir": str(model_dir), "error": None}
-        except TtsError as exc:
+        except (TtsError, OSError, UnicodeError) as exc:
             return {"ready": False, "model_dir": str(model_dir), "error": str(exc)}
 
     def test(self, text: str = "测试语音合成。") -> dict:

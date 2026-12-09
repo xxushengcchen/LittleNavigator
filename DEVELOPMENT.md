@@ -11,7 +11,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r voice-assistant/requirements-tested.txt
 ```
 
-模型和大量 WAV 没有放进源码仓库。先从 Releases 下载并安装完整发行版，再导入资源。下面用默认当前用户安装路径示范；如果安装到了别处，替换 `--from` 后的路径。
+模型和大量 WAV 没有放进源码仓库。先从 Releases 安装并导入 SenseVoice 模型，再从 voice-assistant/ 执行 python -m tools.download_tts_model 下载本地 TTS 模型。下面用默认当前用户安装路径示范；如果安装到了别处，替换 `--from` 后的路径。
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/import_runtime_assets.py --from "$env:LOCALAPPDATA\Programs\LittleNavigator"
@@ -34,8 +34,7 @@ Set-Location voice-assistant
 
 ```powershell
 ..\.venv\Scripts\python.exe -m unittest discover -s tests -v
-..\.venv\Scripts\python.exe tools/check_library.py
-..\.venv\Scripts\python.exe tools/audit_offline.py
+..\.venv\Scripts\python.exe -m tools.download_tts_model --check
 ```
 
 涉及窗口依赖和打包的改动，还应对实际打包后的 exe 使用 `--window-smoke-test --sim` 检查页面加载。无窗口的服务测试不能代替 WebView2 窗口启动检查。麦克风、方向盘和真实比赛问题也需要实际设备验证。
@@ -83,10 +82,7 @@ v1.4.5 本次后端回归 539 项、浏览器回归 16 组通过。原生打包�
 ### 采样率：当前发行 24 kHz；16 kHz 是可选瘦身路径
 
 随包语音实测为 **24 kHz / 16-bit / 单声道**（官方 1015 语音包源本身就是 24 kHz，
-`scripts/build_pack.py` 默认也按 24 kHz 输出）。`tools/audit_offline.py` 默认按
-24 kHz 校验；如果要发布 16 kHz 瘦身包，先用 `scripts/resample_pack.py` 从 24 kHz
-母带派生，再用 `--expect-rate 16000` 复核。两条路径都必须通过位深 16-bit、
-单声道与内容完整性检查。
+`scripts/build_pack.py` 默认也按 24 kHz 输出）。旧版录音校验工具已随预录播报移除。
 
 约定：`build_dist.py` 读取素材的那三处就是**当前要发行的版本**——
 `build/pack/Mandarin-CNTW-Xusheng_Chen`、`build/assistant-extra`、
@@ -99,7 +95,6 @@ v1.4.5 本次后端回归 539 项、浏览器回归 16 组通过。原生打包�
 .\.venv\Scripts\python.exe scripts/resample_pack.py --src build/master-24k/assistant-telemetry --dst build/assistant-telemetry
 ```
 
-降采样后用 `tools/audit_offline.py` 核对全部音频为 16 kHz/16-bit/单声道且无损坏。
 
 不要把密钥写进源码、命令行示例、Issue 或 PR。语音服务调用可能收费，普通玩家使用现成发行版不需要调用这些工具。
 

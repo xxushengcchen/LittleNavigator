@@ -19,11 +19,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: 构建/工具链审计回归（stdlib unittest，不依赖 pytest）
+      - name: 安装工具链测试的运行依赖
+        run: python -m pip install numpy==2.5.4 PyYAML==6.0.3
+      - name: 构建/工具链审计回归（unittest）
         run: python -m unittest voice-assistant.tests.test_audit_build_batch2 -v
       - name: README/文档链接（递归）
+        if: always()
         run: python scripts/check_readme_links.py
       - name: 发行配置安全闸门（无内联密钥/危险开关）
+        if: always()
         working-directory: voice-assistant
         run: python packaging/build_dist.py --check-config-only
       - name: Python 语法编译

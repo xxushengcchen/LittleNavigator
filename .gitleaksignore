@@ -1,0 +1,4 @@
+# Historical synthetic fixtures verified in 48292897920; match these findings only.
+e10369dcc44d0601016556d32650b15e840c9d23:scripts/secret_scan.py:deepseek-api-key:83
+2a99cdc27462d60839398131ca891bbf09f48b16:voice-assistant/tests/test_audit_config_security_v161.py:deepseek-api-key:40
+2a99cdc27462d60839398131ca891bbf09f48b16:voice-assistant/tests/test_audit_config_security_v161.py:deepseek-api-key:42

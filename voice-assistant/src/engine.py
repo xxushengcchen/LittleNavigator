@@ -85,6 +85,7 @@ class Assistant:
                                      "answer": "", "error": ""}
         self._operation_lock = threading.RLock()
         self._ai_epoch = 0
+        self._ai_request_lock = threading.Lock()
 
         self.tel, self.tel_warn = telemetry.build(
             cfg, force_sim=force_sim, sim_advance=sim_advance)
@@ -211,7 +212,7 @@ class Assistant:
         ai_changed = any(old_ai.get(k) != new_ai.get(k) for k in ai_keys)
         self.cfg = cfg
         if ai_changed:
-            self._ai_epoch = getattr(self, "_ai_epoch", 0) + 1
+            self.cancel_ai()
 
         self.tts = self._build_tts(cfg)
         try:
@@ -497,7 +498,21 @@ class Assistant:
         return rec
 
     # ------------------------------------------------------------------ AI 路径
+    def cancel_ai(self) -> None:
+        self._ai_epoch = getattr(self, "_ai_epoch", 0) + 1
+
     def ask_ai(self, text: str, kind: QueryKind, intent: str | None = None,
+               rule_ok: bool = False, *, source: str = "voice",
+               extra: dict[str, Any] | None = None) -> dict:
+        if not self._ai_request_lock.acquire(blocking=False):
+            return {"q": text, "ok": False, "layer": "ai_busy",
+                    "reason": "上一条工程师回答尚未结束"}
+        try:
+            return self._ask_ai(text, kind, intent, rule_ok, source=source, extra=extra)
+        finally:
+            self._ai_request_lock.release()
+
+    def _ask_ai(self, text: str, kind: QueryKind, intent: str | None = None,
                rule_ok: bool = False, *, source: str = "voice",
                extra: dict[str, Any] | None = None) -> dict:
         """锁外走 AI 工程师 + TTS 合成播报，等待期间麦克风保持响应。"""
@@ -523,11 +538,10 @@ class Assistant:
             return rec
 
         self._live(state="thinking", answer="", error="")
-        self.busy = False
         try:
             snap = self.snapshot()
             laps = list(getattr(self.derive, "lap_records", []) or [])
-            result = self.ai.handle(
+            result = pipeline.handle(
                 text, snap, kind, laps,
                 rule_ok=rule_ok, intent=intent,
                 cancelled=ai_cancelled,
@@ -669,6 +683,10 @@ class Assistant:
                 "model_dir": tts.get("model_dir") or "",
                 "num_threads": tts.get("num_threads", 4),
                 "speed": tts.get("speed", 1.0),
+                "num_steps": tts.get("num_steps", 4),
+                "radio_fx": bool(tts.get("radio_fx", False)),
+                "prompt_wav": tts.get("prompt_wav") or "",
+                "prompt_text": tts.get("prompt_text") or "",
                 "api_key_set": bool(tts.get("api_key")),
             },
         }

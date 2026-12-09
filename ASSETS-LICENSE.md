@@ -17,6 +17,7 @@
 
 ## 模型与第三方依赖
 
+- ZipVoice-Distill 模型及参考音频来源见 [本地 TTS 资产清单](docs/assets-provenance.md)。模型权重受上游 CC BY-NC 许可约束。
 - 本地识别使用 SenseVoice 模型，由 sherpa-onnx 运行；模型分发、训练和商业使用须遵循模型提供方许可。
 - pywebview、pythonnet、Microsoft WebView2、PySDL2/SDL2、拼音/繁简转换等依赖保留各自许可证。
 - 字体 Public Sans、JetBrains Mono 以 SIL Open Font License 1.1 分发，安装包保留对应 OFL 文件。

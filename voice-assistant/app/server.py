@@ -233,7 +233,8 @@ class Service:
             self._maybe_ai(rec, text, source="voice")
 
         self.listener = PttListener(self.asr, self.cfg, on_result,
-                                    is_busy=lambda: self.asst.busy, out=self.log)
+                                    is_busy=lambda: self.asst.busy or self.asst.player.streaming,
+                                    out=self.log)
         self.listener.start()
         self.listener_err = None
         return {"running": True}
@@ -255,6 +256,7 @@ class Service:
     def stop_listener(self) -> dict:
         with self.listener_lock:
             if self.listener is not None:
+                self.asst.cancel_ai()
                 self.asst.player.stop()
                 if not self.listener.stop():
                     return {"running": True, "error": "监听正在结束，请稍后重试"}
@@ -298,7 +300,7 @@ class Service:
 
     # ---------------------------------------------------------------- 状态
     def ptt_state(self) -> str:
-        if self.asst.busy:
+        if self.asst.busy or getattr(getattr(self.asst, "player", None), "streaming", False) is True:
             return "speaking"
         if self.listener is None:
             return "off"
@@ -800,20 +802,26 @@ class Service:
 
     # ---------------------------------------------------------------- 设定
     def devices(self) -> dict:
-        import sounddevice as sd
-
         ins, outs = [], []
-        for i, d in enumerate(sd.query_devices()):
-            if d["max_input_channels"] > 0:
-                ins.append({"index": i, "name": d["name"]})
-            if d["max_output_channels"] > 0:
-                outs.append({"index": i, "name": d["name"]})
-        default = sd.default.device
+        default = (None, None)
+        audio_error = None
+        try:
+            import sounddevice as sd
+
+            for i, d in enumerate(sd.query_devices()):
+                if d["max_input_channels"] > 0:
+                    ins.append({"index": i, "name": d["name"]})
+                if d["max_output_channels"] > 0:
+                    outs.append({"index": i, "name": d["name"]})
+            default = sd.default.device
+        except (ImportError, OSError, RuntimeError) as exc:
+            audio_error = f"PortAudio 设备不可用：{exc}"
         from src.wheel import get_input
         wheels=get_input()
         return {"inputs": ins, "outputs": outs,
                 "default_input": default[0], "default_output": default[1],
-                "wheels":wheels.devices(),"wheel_error":wheels.error}
+                "wheels":wheels.devices(),"wheel_error":wheels.error,
+                "audio_error": audio_error}
 
     def configure(self, patch: dict) -> dict:
         """写 config.local.yaml（覆盖层）并尽力热生效。"""
@@ -871,7 +879,8 @@ class Service:
         data = {}
         if local.exists():
             data = yaml.safe_load(local.read_text(encoding="utf-8")) or {}
-        data = cfg_mod._merge(data, patch)
+        disk_patch = cfg_mod.without_api_keys(patch)
+        data = cfg_mod.without_api_keys(cfg_mod._merge(data, disk_patch))
         # 用要落盘的那份数据合成完整配置并校验；通过后才允许碰磁盘
         # （审计 S07：以前是先写文件、再 reload 才发现非法，坏配置就留在盘上了）。
         # 保存的是覆盖层，运行态却必须和 load() 一样包含基础 YAML。
@@ -882,6 +891,22 @@ class Service:
         if base_path.is_file():
             base_data = yaml.safe_load(base_path.read_text(encoding='utf-8')) or {}
         candidate = cfg_mod.compose(cfg_mod._merge(base_data, data), self.cfg_path)
+        # 界面传入的密钥仅保留在当前进程，并绑定到当前服务地址和适配器。
+        current_ai = self.cfg.get("ai") or {}
+        next_ai = candidate["ai"]
+        request_ai = patch.get("ai") or {}
+        for old, new, requested, identity in (
+            (current_ai, next_ai, request_ai, ("provider", "base_url")),
+            (current_ai.get("tts") or {}, next_ai["tts"], request_ai.get("tts") or {},
+             ("adapter", "base_url")),
+        ):
+            same_service = all(old.get(k) == new.get(k) for k in identity)
+            if "api_key" in requested:
+                new["api_key"] = requested["api_key"]
+            elif same_service and old.get("api_key"):
+                new["api_key"] = old["api_key"]
+            elif not same_service:
+                new["api_key"] = ""
         was_running = bool(self.listener and self.listener.running)
         restart = "ptt" in patch or "asr" in patch
         if restart and self.stop_listener().get("running"):
@@ -925,12 +950,13 @@ class Service:
         candidate["_root"] = self.cfg.get("_root")
         candidate["_local_path"] = str(local)
         self.cfg = candidate
-        self.asst.cfg = self.cfg
         switched = {}
         with self.asst._operation_lock:
             self.asst.apply_live(live)
             if "ai" in patch or "car_control" in patch:
                 switched = self.asst.reload_switchables(self.cfg)
+            else:
+                self.asst.cfg = self.cfg
 
         needs_restart = []
         if "asr" in patch:

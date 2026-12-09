@@ -98,6 +98,7 @@ exe = EXE(
     debug=False,
     strip=False,
     upx=False,
+    manifest=str(pathlib.Path(SPECPATH) / "windows.manifest"),
     console=False,                # 原生窗口应用：不要命令行黑框（日志写 logs/app.log）
     icon=str(pathlib.Path(SPECPATH).resolve() / "icon.ico"),
 )

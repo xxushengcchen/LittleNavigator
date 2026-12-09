@@ -65,13 +65,13 @@ class AiConfigTests(unittest.TestCase):
             cfg = self.load()
         self.assertEqual(cfg["ai"]["api_key"], "fromenv")
 
-    def test_env_absent_keeps_file_value(self):
+    def test_legacy_file_key_is_ignored(self):
         (self.root / "config.local.yaml").write_text(
             yaml.safe_dump({"ai": {"api_key": "fromfile"}}), encoding="utf-8")
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("LITTLE_NAVIGATOR_AI_KEY", None)
             cfg = self.load()
-        self.assertEqual(cfg["ai"]["api_key"], "fromfile")
+        self.assertEqual(cfg["ai"]["api_key"], "")
 
     def test_ai_learn_dir_is_set(self):
         cfg = self.load()
@@ -169,7 +169,7 @@ class AiOverrideMergeTests(unittest.TestCase):
         cfg = config.load(self.root / "config.yaml")
         self.assertTrue(cfg["ai"]["enabled"])
         self.assertEqual(cfg["ai"]["thinking_mode"], "low")
-        self.assertEqual(cfg["ai"]["api_key"], "k")
+        self.assertEqual(cfg["ai"]["api_key"], "")
         self.assertEqual(cfg["ai"]["max_tokens"], 300)
 
 
