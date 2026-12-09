@@ -310,10 +310,8 @@ sys.path.insert(0, r"{TOOLS}")
 sys.path.insert(0, r"{ROOT/'scripts'}")
 import make_test_audio as m
 m.load_phrases = lambda: [('i1', 'p1', False), ('i2', 'p2', False), ('i3', 'p3', False)]
-seq = {{'n': 0}}
-def fake_synth(*a, **k):
-    seq['n'] += 1
-    if seq['n'] == 1:
+def fake_synth(phrase, **kwargs):
+    if phrase == 'p1':
         return b'ID3fake'
     from tts_doubao import TtsError
     raise TtsError('boom')
@@ -330,7 +328,9 @@ raise SystemExit(m.main())
             manifest = (base / "manifest.jsonl").read_text(encoding="utf-8")
             self.assertEqual(len(manifest.strip().splitlines()), 1)
             self.assertTrue((base / "manifest-failures.jsonl").is_file())
-            self.assertIn("p2", (base / "manifest-failures.jsonl").read_text(encoding="utf-8"))
+            failures = (base / "manifest-failures.jsonl").read_text(encoding="utf-8")
+            self.assertIn("p2", failures)
+            self.assertIn("p3", failures)
 
 
 class Q23ReleaseConfigTests(unittest.TestCase):
