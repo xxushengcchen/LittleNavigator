@@ -307,6 +307,7 @@ def normalize_local_tts_text(text: str, *, keep_racing_english: bool = False) ->
 
     # 5. 紧跟数字的计量单位
     out = re.sub(r"km\s*/\s*h", "公里每小时", out, flags=re.IGNORECASE)
+    out = re.sub(r"(公里|千米|英里)\s*[/／]\s*小时", r"\1每小时", out)
     for unit, spoken_unit in (("mph", "英里每小时"), ("kpa", "千帕"),
                               ("psi", "磅每平方英寸"), ("rpm", "转每分钟")):
         out = re.sub(rf"(?<![A-Za-z]){unit}(?![A-Za-z])", spoken_unit, out,

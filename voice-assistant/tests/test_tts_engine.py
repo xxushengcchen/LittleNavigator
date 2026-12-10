@@ -678,3 +678,12 @@ class LocalZipvoiceTtsTests(unittest.TestCase):
         self.assertEqual(events, ["synth_1", "freshness", "play_1:1200@24000", "synth_2", "play_2:1200@24000"])
         self.assertEqual(res.checks["tts"], "ok(stream)")
         self.assertIn("tts_first_chunk_ms", res.checks)
+
+
+def test_local_tts_reads_chinese_speed_unit_as_spoken_words():
+    from src.tts_engine import normalize_local_tts_text
+
+    for unit in ("公里/小时", "公里 ／ 小时"):
+        assert normalize_local_tts_text(f"车速119{unit}。", keep_racing_english=True) == (
+            "车速一百一十九公里每小时。"
+        )
