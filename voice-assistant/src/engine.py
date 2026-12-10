@@ -201,6 +201,13 @@ class Assistant:
             return {"adapter": "local", **info}
         return {"adapter": adapter, "ready": True, "model_dir": "", "error": None}
 
+    def tts_preview(self, voice: str) -> TtsEngine | None:
+        if voice not in cfg_mod.LOCAL_TTS_VOICES:
+            raise ValueError("local_voice 必须是 naidou 或 naiwa")
+        ai = self.cfg["ai"]
+        tts = {**ai["tts"], "adapter": "local", "local_voice": voice}
+        return self._build_tts({**self.cfg, "ai": {**ai, "tts": tts}})
+
     # ------------------------------------------------------------------ live
     def _live(self, **fields: str) -> None:
         live = getattr(self, "live", None)
@@ -732,6 +739,7 @@ class Assistant:
                 "voice": tts.get("voice") or "",
                 "speaker": tts.get("speaker") or "",
                 "model_dir": tts.get("model_dir") or "",
+                "local_voice": tts.get("local_voice", "naidou"),
                 "num_threads": tts.get("num_threads", 4),
                 "speed": tts.get("speed", 1.0),
                 "num_steps": tts.get("num_steps", 4),

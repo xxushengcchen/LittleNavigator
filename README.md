@@ -1,74 +1,101 @@
-# 小小领航员 LittleNavigator
+<p align="center">
+  <img src="voice-assistant/app/static/avatar.png" width="96" height="96" alt="小小领航员原角色图标">
+</p>
 
-🏁 iRacing 中文语音工程师。按住说话键问一句，松开后听中文回答——油量、剩余时间、名次、圈速、前后车、分段损失都能问。
+<h1 align="center">小小领航员 · LittleNavigator</h1>
 
-Windows 10 2004+ / Windows 11 x64 · 离线语音合成免 API Key · [MIT 开源许可](LICENSE)
+<p align="center">
+  <strong>在 iRacing 里按住说话键，问油量、圈速和前后车，松开后听中文回答。</strong>
+</p>
 
-> **当前源码版本 v1.7.0。** 项目源代码采用 [MIT License](LICENSE) 开源授权（变更记录见 [LICENSE-CHANGE.md](LICENSE-CHANGE.md)）。
+<p align="center">
+  <a href="https://github.com/xxushengcchen/LittleNavigator/releases/tag/v1.9.0">下载 v1.9.0</a>
+  · <a href="docs/guide/user-guide.md">使用指南</a>
+  · <a href="docs/releases/v1.9.0.md">更新日志</a>
+  · <a href="https://github.com/xxushengcchen/LittleNavigator/issues">反馈问题</a>
+</p>
 
-[⬇️ 下载最新版](https://github.com/xxushengcchen/LittleNavigator/releases/latest) · [完整使用指南](docs/guide/user-guide.md) · [三步开始使用](#三步开始使用) · [反馈问题](https://github.com/xxushengcchen/LittleNavigator/issues)
+Windows 10 2004+ / Windows 11 x64 · 本地 SenseVoice 语音识别 · 双模型离线 ZipVoice-Distill 播报 · [MIT 源码许可](LICENSE)
 
-## 这是什么
+![比赛控制台，正在显示明确标注的模拟遥测](docs/ui-preview/v1.9.0/dashboard.webp)
 
-一个跑在你电脑上的 iRacing 副驾：
+## 安装与第一次通话
 
-- **少找一次黑框。** 油量、剩余时间、名次、圈速、前后车距离，用中文问、中文答。
-- **赛段损失也能问。** 哪一段慢、跟前车分段差多少，按官方分段报时间差。
-- **本地语音识别与播报。** SenseVoice 识别提问，ZipVoice-Distill 合成语音。常规遥测问答由配置后的 AI 工程师处理。
-- **按需启用。** AI 工程师、游戏内 Overlay 和语音进站控制默认关闭。主动赛事无线电默认开启，可在配置中关闭。
+1. 在 [GitHub Releases](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v1.9.0) 下载 `LittleNavigator-1.9.0-Setup-x64.exe` 和 `SHA256SUMS.txt`。安装包包含两套本地语音模型和 SenseVoice。使用安装版无需另装 Python。
+2. 在下载目录运行下方 PowerShell 命令。SHA-256 与清单一致后再运行安装程序。安装包采用现有未签名发布方式。
+3. 打开「语音输入」，选麦克风，绑定键盘或方向盘按钮，再开启监听。在「语音播报」选择模型、试听，并确认输出设备。
+4. 要问比赛遥测，在「AI 工程师」配置并启用模型服务。进入 iRacing，按住说话键说「还剩多少时间」，松开等待回答。
 
-## 三步开始使用
+```powershell
+Get-FileHash .\LittleNavigator-1.9.0-Setup-x64.exe -Algorithm SHA256
+Get-Content .\SHA256SUMS.txt
+```
 
-1. 到 [Releases](https://github.com/xxushengcchen/LittleNavigator/releases/latest) 下载 Windows 安装包（文件名以 `Setup-x64.exe` 结尾）并安装，**不需要装 Python**。
-2. 打开软件，在「语音输入」里选麦克风、采集键盘或方向盘上的说话键，然后开启监听。
-3. 在「AI 工程师」中配置模型并启用。进 iRacing 后按住绑定键说「还剩多少时间」，松开等回答。
+没有启动游戏时，可从安装目录运行 `.\小小领航员.exe --sim`。界面会标记模拟遥测。 [完整安装和设备设置](docs/guide/user-guide.md)
 
-更新内容见 [v1.7.0 版本说明](docs/releases/v1.7.0.md) 和 [v1.6.7 版本说明](docs/releases/v1.6.7.md)。
+## v1.9.0 的两款离线播报模型
 
-## 可以这样问
+在 **语音播报 → 本地离线 ZipVoice → 本地语音模型** 中选择。可以用同一句测试话术试听两个模型，再点击 **保存语音合成设置** 切换比赛播报。两款模型均在本机 CPU 上运行，无需 API Key，并支持 Team Radio 音效。
 
-| 想了解什么 | 试着说 |
+| 模型 | 来源与选择 |
 | --- | --- |
-| 燃油与续航 | 油还够吗；目前还有多少油；每圈油耗多少 |
-| 比赛进度 | 还剩多少时间；比赛还剩几圈；我已经跑完几圈 |
-| 圈速 | 我上一圈多少；最佳圈速多少；前车上一圈多少 |
-| 位置与前后车 | 现在第几名；同组第几名；前车多远；后车多远 |
-| 赛段与分段 | 我上一圈哪一段慢；第 2 段用了多少；跟前车分段差多少 |
-| 维修与天气 | 还剩几次快修；必修还剩多久；气温多少；路面温度多少 |
-| 进站服务（需先启用） | 帮我取消换胎；只换左侧轮胎；帮我加10升油；勾上快修 |
+| `naidou` | 原安装包的模型，升级后的默认项。原有模型目录和自定义参考音设置继续适用。 |
+| `naiwa` | 桃园女声训练版。随包采用该模型的权重和配套参考音，适合先与 `naidou` 对照试听。 |
 
-一次只问一个具体项目。全场第一名、赛道前后车、自己的车是三个不同对象；普通圈速问题默认读上一完整圈。赛段只到官方分段级，整份分段清单（「全部分段」「上一圈分段用时」）不会逐段念，但可以问具体某一段。
+![语音播报页，当前播报为 naidou，已选 naiwa 供试听](docs/ui-preview/v1.9.0/local-voices.webp)
 
-![比赛控制台：最近回答、连接状态、核心遥测与进站服务读回。截图中的遥测为模拟数据。](docs/ui-preview/v1.5.0/dashboard.png)
+## 比赛里怎么用
 
-上图为真实软件界面，遥测使用明确标记的模拟数据。
+| 场景 | 可以这样说 | 所需功能 |
+| --- | --- | --- |
+| 算续航 | 油还够吗？目前有多少油？ | AI 工程师与实时遥测 |
+| 看比赛进度 | 还剩多少时间？比赛还剩几圈？ | AI 工程师与实时遥测 |
+| 找速度损失 | 我上一圈哪一段慢？第二段用了多少秒？ | AI 工程师与官方分段数据 |
+| 看位置和差距 | 我在同组第几？前车差多少秒？ | AI 工程师与实时遥测 |
+| 调整进站服务 | 取消换胎。只换左侧轮胎。加十升油。 | 手动启用语音进站控制 |
+| 接听赛事提醒 | 在比赛中接收主动提示 | 主动赛事无线电，可用 `proactive_radio.enabled` 关闭 |
 
-## 必须知道的几条边界
+进站控制使用本地确定性口令并等待游戏状态读回。涉及多个服务时请分开说。加油只执行明确的 1–120 整数升，无法确定完赛油量时会明确说明。AI 工程师、语音进站控制和游戏内 Overlay 均需手动启用。 [能力与边界](docs/guide/capabilities-and-limits.md)
 
-- **不知道就说不知道。** 读不到的数据不会编：字段缺失、会话不匹配、跨单位换算没有依据时，宁可拒答。
-- **改车之前先练习。** 语音进站控制默认关闭；开启后只接受明确口令，含糊、否定、转述、一次说多个服务都会被拒绝而不是猜着执行。
-- **「加满」不总是自动完成。** iRacing 广播只接受 1–120 的整数升；如果算出来是 20.3 升这类真实小数，软件会告诉你估算值并请你明确说「加 20 升」或「加 21 升」，不会替你取整。
-- **安装包未做代码签名。** 下载页附 `SHA256SUMS.txt`，请先核对哈希再安装。
-- **本项目与 iRacing 官方无关。**
+## 界面与快捷键
 
-## 参考文档
-
-| 想看什么 | 去哪 |
+| 想做什么 | 位置或操作 |
 | --- | --- |
-| 安装、界面、每一项设置 | [使用指南](docs/guide/user-guide.md) |
-| AI 服务商申请、字段、模型名、排错与费用 | [AI 配置指南](docs/guide/api-setup.md) |
-| 能问什么、哪些做不到、口径怎么定 | [能力与边界](docs/guide/capabilities-and-limits.md) |
-| 只装中文 Spotter | [Spotter 安装指南](docs/guide/spotter-install.md) |
+| 查看当前回答、遥测与进站状态 | 比赛控制台 |
+| 检索问答和排查延迟 | 问答记录、诊断统计 |
+| 改麦克风、说话键或播报模型 | 语音输入、语音播报 |
+| 接入 AI 服务、赛后复盘 | AI 工程师 |
+| 启用或查看本地进站控制 | 进站控制 |
+| 检查一句话会进入哪条处理路径 | 文字试问，先预检再执行 |
+| 快速跳页或输入问题 | `Ctrl+K` |
+| 显示或隐藏已启用的游戏内 Overlay | `Ctrl+Alt+O` |
+| 调整 Overlay 位置和大小 | `Ctrl+Alt+L`，完成后再按一次退出 |
 
-安装版把配置、日志与状态放在 `%LOCALAPPDATA%\LittleNavigator`，升级和卸载都会保留。想不开游戏先试界面，可在安装目录运行 `小小领航员.exe --sim`，界面会明确标记模拟数据。
+顶栏可切换日间、夜间和跟随系统。官网静态源码位于 [website/](website/README.md)，包含下载安装、使用指南和版本记录。
 
-## 隐私与网络
+## 排错与隐私
 
-本地识别和 ZipVoice 播报离线运行。启用 AI 问答或云端语音合成时，软件会访问你配置的服务商。接入 DeepSeek 后，主动赛事无线电也可发起就位、半程和完赛请求。界面输入的密钥随进程退出清除。日志导出需要你在界面上手动触发。
+| 现象 | 先检查 |
+| --- | --- |
+| 主界面没有真实遥测 | iRacing 是否已进入会话，软件当前是否以 `--sim` 启动 |
+| 按键后没识别到问题 | 是否启用监听，Windows 麦克风权限、输入设备和 PTT 绑定是否正确 |
+| 有文字但没有声音 | 主音量和输出设备，所选模型能否通过「合成并试听」，播报适配器是否为「关闭播报」 |
+| 修改进站服务未成功 | 「进站控制」是否开启，回答是否有游戏读回，口令是否具体 |
+| AI 模型请求失败 | [AI 配置指南](docs/guide/api-setup.md) 中的服务地址、模型名、密钥与网络检查 |
 
-## 参与开发
+本地识别、本地播报和本地进站控制在你的 Windows 电脑上运行。启用 AI 或云端播报后，配置的服务商会收到处理该请求所需的输入。界面输入的 API Key 仅在当前进程中生效。安装版配置、日志与状态位于 `%LOCALAPPDATA%\LittleNavigator`，升级会保留它们。反馈问题时可以手动导出日志，分享前检查其中的路径和内容。
 
-构建、测试、语音包制作与发布流程见 [开发说明](DEVELOPMENT.md) 与 [贡献指南](CONTRIBUTING.md)。项目源代码采用 [MIT License](LICENSE) 开源许可。商标与随包第三方素材的权利归各自权利人，不因源码许可而转授，详见 [第三方说明](THIRD_PARTY_NOTICES.md) 与 [素材许可](ASSETS-LICENSE.md)。
+## 源码运行与贡献
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r voice-assistant/requirements-tested.txt
+.\.venv\Scripts\python.exe scripts/import_runtime_assets.py --from "$env:LOCALAPPDATA\Programs\LittleNavigator"
+Set-Location voice-assistant
+..\.venv\Scripts\python.exe -m app.desktop --sim
+```
+
+[开发指南](DEVELOPMENT.md)包含本地模型准备、回归测试和 Windows 安装包构建步骤。提交改动前请阅读[贡献指南](CONTRIBUTING.md)。源代码采用 [MIT](LICENSE)，随包模型、字体与品牌素材的许可见 [第三方说明](THIRD_PARTY_NOTICES.md) 和 [素材许可](ASSETS-LICENSE.md)。本项目与 iRacing 官方无关。
 
 ## 致谢
 
@@ -77,11 +104,11 @@ Windows 10 2004+ / Windows 11 x64 · 离线语音合成免 API Key · [MIT 开�
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/ifp-wargame-dark.png">
-    <img src="assets/readme/ifp-wargame.png" width="130" align="middle" alt="赞助支持：IFP Wargame，透明底">
+    <img src="assets/readme/ifp-wargame.png" width="130" align="middle" alt="IFP Wargame">
   </picture>
   &nbsp;
   <picture>
-    <img src="assets/readme/drag-on-xtt.png" width="220" align="middle" alt="车队支持：Drag-On XTT racing team，维护者提供的新图，透明底">
+    <img src="assets/readme/drag-on-xtt.png" width="220" align="middle" alt="Drag-On XTT Racing">
   </picture>
 </p>
 <p>

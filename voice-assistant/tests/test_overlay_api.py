@@ -386,12 +386,14 @@ class OverlayStaticContractTests(unittest.TestCase):
 
     def test_css_uses_shared_tokens_and_transparent_page(self):
         css = self.read("overlay.css")
-        for token in ("--ground:#171719", "--surface:#131217",
-                      "--accent:#6ba8ed"):
+        html = self.read("overlay.html")
+        for stylesheet in ("/static/tokens.css", "/static/fonts.css"):
+            self.assertIn(stylesheet, html)
+        for token in ("var(--font-body)", "var(--font-mono)", "var(--radius-control)"):
             self.assertIn(token, css)
-        self.assertIn("background:transparent", css)
-        self.assertIn("border:1px solid var(--border)", css)
-        self.assertIn("border-radius:var(--r)", css)
+        self.assertRegex(css, r"html,\s*body\s*\{[^}]*background:\s*transparent")
+        self.assertRegex(css, r"\.ov-card\s*\{[^}]*background:\s*transparent")
+        self.assertRegex(css, r"\.ov-card\s*\{[^}]*pointer-events:\s*none")
 
     def test_js_polls_250ms_and_skips_unchanged_dom(self):
         js = self.read("overlay.js")

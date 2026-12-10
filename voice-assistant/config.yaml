@@ -85,6 +85,7 @@ ai:
   # 可选：local | doubao | openai | off
   tts:
     adapter: "local"
+    local_voice: "naidou"     # naidou（原有） | naiwa（桃园女声训练版）
     base_url: ""
     model: ""
     voice: ""

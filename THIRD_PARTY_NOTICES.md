@@ -17,8 +17,10 @@
 
 - Public Sans，来自 [Public Sans](https://github.com/uswds/public-sans)，以 SIL Open Font License 1.1 分发。
 - JetBrains Mono，来自 [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono)，以 SIL Open Font License 1.1 分发。
+- Space Grotesk，来自 [Space Grotesk](https://github.com/floriankarsten/space-grotesk)，以 SIL Open Font License 1.1 分发。
+- Inter，来自 [Inter](https://github.com/rsms/inter)，以 SIL Open Font License 1.1 分发。
 
-两种字体均本地加载，不依赖在线字体服务；字体与许可在 `voice-assistant/app/static/fonts/`，安装包保留对应 OFL 文件。中文由系统字体回退显示。
+界面使用第二阶段验收的 [Fontsource](https://fontsource.org/) Latin 可变 WOFF2 文件，本地加载 Space Grotesk、Inter 和 JetBrains Mono。Windows 使用系统中文字体回退。安装包和静态官网的字体与许可分别在 `voice-assistant/app/static/fonts/` 和 `website/fonts/`。
 
 ## pyirsdk（iRacing SDK 封装）
 

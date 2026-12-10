@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="小小领航员的安装、赛中使用、Overlay 配置和版本记录。">
+  <meta name="theme-color" content="#ffffff">
+  <title>使用指南与版本记录 · 小小领航员</title>
+  <link rel="icon" href="assets/logos/avatar.png" type="image/png" sizes="96x96">
+  <link rel="stylesheet" href="styles/tokens.css">
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="styles/base.css">
+  <link rel="stylesheet" href="styles/website.css">
+  <script src="scripts/theme.js"></script>
+</head>
+<body class="site">
+  <header class="site-header">
+    <div class="wrap site-nav">
+      <a class="skip-link" href="#main">跳到使用指南</a>
+      <a href="index.html" class="brand"><img src="assets/logos/avatar.png" alt="" width="33" height="33"><span>小小领航员</span></a>
+      <div class="site-theme"><label for="theme">主题</label><select id="theme" data-theme-picker><option value="system">跟随系统</option><option value="light">日间</option><option value="dark">夜间</option></select></div>
+    </div>
+  </header>
+  <main class="wrap guide-reader" id="main" tabindex="-1">
+    <h1>使用指南</h1>
+    <p>以下功能说明对应 v1.9.0。安装包与 SHA-256 校验清单以 GitHub 发布页为准。</p>
+    <section aria-labelledby="start">
+      <h2 id="start">赛前设置</h2>
+      <ol>
+        <li>在 Windows 10 2004+ 或 Windows 11 x64 上下载官方安装包。用同一发布页的 SHA-256 校验后执行安装，无需单独安装 Python。</li>
+        <li>在「语音输入」选择麦克风并采集说话键。在「语音播报」选择耳机与本地离线 ZipVoice，可试听 naidou 和 naiwa，再保存比赛用的模型。</li>
+        <li>进入比赛控制台并开启监听。需要常规遥测问答时，在「AI 工程师」配置兼容的模型服务。</li>
+      </ol>
+      <p><a href="index.html#download">下载与校验</a></p>
+    </section>
+    <section aria-labelledby="on-track">
+      <h2 id="on-track">赛中问答与进站</h2>
+      <p>按住说话键提问，松开后等待回答。油量、圈速、赛况和官方分段以实时遥测为依据。一次问一个具体项目。数据缺失时用「—」表示。</p>
+      <p>语音进站默认关闭。开启后一次执行一项确定性本地指令，例如「只换左侧轮胎」。加油需要 1–120 范围内的整数升数。启用执行回读后，从游戏状态核对服务勾选。</p>
+      <p>主动赛事无线电覆盖就位、邻车距离趋势、半程和方格旗。在 <code>config.local.yaml</code> 把 <code>proactive_radio.enabled</code> 设为 <code>false</code>，保存后重启即可关闭。</p>
+    </section>
+    <section aria-labelledby="overlay">
+      <h2 id="overlay">游戏内 Overlay</h2>
+      <p>从「AI 工程师」展开设置并开启。<kbd>Ctrl+Alt+O</kbd> 显隐，<kbd>Ctrl+Alt+L</kbd> 切换布局模式，开启布局模式后可拖动标题区或右下角缩放。也可以在设置中填写位置和尺寸。退出布局模式后恢复点击穿透。</p>
+    </section>
+    <section aria-labelledby="versions">
+      <h2 id="versions">版本记录</h2>
+      <h3 class="mono" id="v1-9-0">v1.9.0</h3>
+      <p>安装包内置 naidou 与 naiwa。软件八页新增日间／夜间主题与 Ctrl+K 快速跳转，游戏内 Overlay 继续支持热键和拖放布局。</p>
+      <h3 class="mono" id="v1-7-0">v1.7.0</h3>
+      <p>主动赛事无线电支持关闭。失效的 HTTPS 复用连接在原截止时间内重试。赛事校验接受诚实的不确定或否定回答，继续拦截无依据的赛事断言。赛后采纳支持带 JSON 围栏的模板响应，ZipVoice 改进了赛车计量单位的口语化读法。</p>
+      <h3 class="mono" id="v1-6-7">v1.6.7</h3>
+      <p>ZipVoice-Distill 流式分块播报，支持自定义参考音和 Team Radio。语音提问并行播放 500 毫秒提示音。加入四类主动播报，动态模板移到赛后手动采纳。</p>
+      <p><a href="https://github.com/xxushengcchen/LittleNavigator/releases/latest">查看官方发行版 ↗</a></p>
+    </section>
+  </main>
+  <footer class="site-footer"><div class="wrap"><p>小小领航员与 iRacing 官方无关。项目源代码采用 MIT 许可。</p></div></footer>
+</body>
+</html>

@@ -8,19 +8,25 @@
 用法：
   python -m tools.download_tts_model
   python -m tools.download_tts_model --check
+  python -m tools.download_tts_model --voice naiwa
+  python -m tools.download_tts_model --voice naiwa --from-zip path/to/taoyuan_zipvoice_distill_onnx_v750.zip
   python -m tools.download_tts_model --dest path/to/models/tts
   python -m tools.download_tts_model --mirror https://ghfast.top/
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import pathlib
 import shutil
+import subprocess
 import sys
 import tarfile
+import tempfile
 import urllib.error
 import urllib.request
 import wave
+import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -38,6 +44,14 @@ EN_LEXICON_URL = (
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
     "tts-models/lexicon-en-us.txt"
 )
+NAIWA_REPO = "xxushengcchen/LittleNavigator"
+NAIWA_TAG = "tts-taoyuan-cc0-v1"
+NAIWA_ASSET = "taoyuan_zipvoice_distill_onnx_v750.zip"
+NAIWA_SHA256 = "1ec9404d75df31ceef3963f0214a9fd8cc6caefd4321cb3bd096a57498f21c7a"
+NAIWA_FILES = frozenset({
+    "encoder.int8.onnx", "decoder.int8.onnx", "tokens.txt", "prompt.wav", "prompt.txt",
+})
+NAIWA_OPTIONAL_FILES = frozenset({"prompt_short.wav", "prompt_short.txt", "lexicon-racing.txt"})
 
 # 赛车专有英文音标词典（仅补充 lexicon-en-us.txt 缺失或赛事专用读法的词条，绝不覆盖 en-us 原生已准确的品牌/地名）
 _RACING_LEXICON: dict[str, str] = {
@@ -309,6 +323,81 @@ def _init_default_prompt(dest_dir: pathlib.Path, *, force: bool = False) -> bool
     return False
 
 
+def _extract_naiwa(archive: pathlib.Path, destination: pathlib.Path) -> None:
+    with archive.open("rb") as data:
+        if hashlib.file_digest(data, "sha256").hexdigest() != NAIWA_SHA256:
+            raise ValueError("naiwa 压缩包与官方 Release 的 SHA-256 不符")
+    members = {}
+    with zipfile.ZipFile(archive) as pack:
+        for info in pack.infolist():
+            path = pathlib.PurePosixPath(info.filename)
+            if (info.is_dir() or path.is_absolute() or ".." in path.parts
+                    or any("\\" in part or ":" in part for part in path.parts)
+                    or path.name not in NAIWA_FILES | NAIWA_OPTIONAL_FILES):
+                continue
+            if path.name in members or not info.file_size:
+                raise ValueError(f"naiwa 模型包含重复或空文件：{path.name}")
+            members[path.name] = info
+        missing = NAIWA_FILES - members.keys()
+        if missing:
+            raise ValueError("naiwa 模型包缺少：" + "、".join(sorted(missing)))
+        for name, info in members.items():
+            with pack.open(info) as source, (destination / name).open("wb") as target:
+                shutil.copyfileobj(source, target)
+
+
+def _install_naiwa(root: pathlib.Path, args: argparse.Namespace) -> int:
+    from src.tts_engine import TtsEngine, TtsError
+
+    voice = TtsEngine("local", {"model_dir": str(root), "local_voice": "naiwa"})
+    target = root / "naiwa"
+    if args.check or (target.is_dir() and not args.force and not args.from_zip):
+        status = voice.local_status()
+        print(status["error"] or f"naiwa 已就绪：{target}")
+        return 0 if status["ready"] else 1
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        if target.is_symlink() or target.is_junction():
+            raise ValueError("naiwa 目标目录不能是链接")
+        with tempfile.TemporaryDirectory(prefix=".naiwa-", dir=root) as tmp:
+            staging = pathlib.Path(tmp)
+            if args.from_zip:
+                archive = pathlib.Path(args.from_zip).expanduser().resolve()
+            else:
+                archive = staging / NAIWA_ASSET
+                gh = shutil.which("gh")
+                if not gh:
+                    raise ValueError("请登录 GitHub CLI 或通过 --from-zip 指定官方模型包")
+                subprocess.run(
+                    [gh, "release", "download", NAIWA_TAG, "--repo", NAIWA_REPO,
+                     "--pattern", NAIWA_ASSET, "--output", str(archive)],
+                    check=True,
+                )
+            model = staging / "model"
+            model.mkdir()
+            _extract_naiwa(archive, model)
+            if args.keep_archive and not args.from_zip:
+                shutil.copy2(archive, root / NAIWA_ASSET)
+            previous = staging / "previous"
+            if target.exists():
+                target.rename(previous)
+            try:
+                model.rename(target)
+                voice._local_assets()
+            except (OSError, TtsError, ValueError):
+                if target.exists():
+                    target.rename(model)
+                if previous.exists():
+                    previous.rename(target)
+                raise
+        print(f"naiwa 已安装：{target}")
+        return 0
+    except (OSError, TtsError, ValueError, subprocess.CalledProcessError, zipfile.BadZipFile) as exc:
+        print(f"[失败] {exc}", file=sys.stderr)
+        print("需先准备 models/tts 下的 naidou 和共享运行时。私有附件可用已登录的 gh 下载。", file=sys.stderr)
+        return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="下载并校验本地 ZipVoice-Distill TTS 模型")
     parser.add_argument(
@@ -322,12 +411,19 @@ def main(argv: list[str] | None = None) -> int:
         help="可选 GitHub 下载加速前缀（例如 https://ghfast.top/）",
     )
     parser.add_argument("--force", action="store_true", help="即使文件已存在也强制重新下载")
+    parser.add_argument("--voice", choices=("naidou", "naiwa"), default="naidou",
+                        help="naidou 为原有模型，naiwa 为独立安装的训练版")
+    parser.add_argument("--from-zip", help="已下载的官方 naiwa 压缩包，仅与 --voice naiwa 组合使用")
     parser.add_argument("--check", action="store_true", help="仅检查模型完整性，不下载")
     parser.add_argument("--keep-archive", action="store_true", help="保留原始 tar.bz2 压缩包")
     parser.add_argument("--no-default-prompt", action="store_true", help="不自动初始化默认参考音色")
     args = parser.parse_args(argv)
 
     dest_dir = pathlib.Path(args.dest).expanduser().resolve()
+    if args.voice == "naiwa":
+        return _install_naiwa(dest_dir, args)
+    if args.from_zip:
+        parser.error("--from-zip 需与 --voice naiwa 组合使用")
     if args.check:
         ok, msg = _check_status(dest_dir)
         print(msg)

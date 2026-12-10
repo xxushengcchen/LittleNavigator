@@ -33,6 +33,7 @@ import numpy as np
 
 from . import http_transport
 from . import ai_constants as const
+from .config import LOCAL_TTS_VOICES
 
 _DOUBAO_ENDPOINT = "https://openspeech.bytedance.com/api/v3/tts/unidirectional"
 _DOUBAO_DONE = 20000000          # 豆包流结束码
@@ -657,17 +658,20 @@ def _samples_to_wav_bytes(samples, sample_rate: int,
 
 def _resolve_local_assets(model_dir: pathlib.Path,
                           prompt_wav_cfg: str = "",
-                          prompt_text_cfg: str = "") -> dict:
+                          prompt_text_cfg: str = "",
+                          *,
+                          shared_dir: pathlib.Path | None = None) -> dict:
     """检查本地 ZipVoice-Distill 模型目录完整性并返回解析后的路径。"""
     if not model_dir.is_dir():
         raise TtsError(f"本地 TTS 模型目录不存在：{model_dir}")
 
     encoder = _pick_first_file(model_dir, ("encoder.int8.onnx", "encoder.onnx"))
     decoder = _pick_first_file(model_dir, ("decoder.int8.onnx", "decoder.onnx"))
-    vocoder = _pick_first_file(model_dir, ("vocos_24khz.onnx", "vocoder.onnx"))
+    runtime_dir = shared_dir or model_dir
+    vocoder = _pick_first_file(runtime_dir, ("vocos_24khz.onnx", "vocoder.onnx"))
     tokens = _pick_first_file(model_dir, ("tokens.txt",))
-    lexicon = _pick_first_file(model_dir, ("lexicon.txt",))
-    data_dir = model_dir / "espeak-ng-data"
+    lexicon = _pick_first_file(runtime_dir, ("lexicon.txt",))
+    data_dir = runtime_dir / "espeak-ng-data"
 
     missing: list[str] = []
     if encoder is None:
@@ -704,8 +708,8 @@ def _resolve_local_assets(model_dir: pathlib.Path,
 
     lexicons: list[pathlib.Path] = [lexicon]
     for extra_name in ("lexicon-en-us.txt", "lexicon-racing.txt"):
-        extra_p = model_dir / extra_name
-        if extra_p.is_file():
+        extra_p = _pick_first_file(model_dir, (extra_name,)) or _pick_first_file(runtime_dir, (extra_name,))
+        if extra_p is not None:
             lexicons.append(extra_p)
 
     return {
@@ -716,7 +720,7 @@ def _resolve_local_assets(model_dir: pathlib.Path,
         "tokens": tokens,
         "lexicon": lexicon,
         "lexicons": lexicons,
-        "has_en_lexicon": (model_dir / "lexicon-en-us.txt").is_file(),
+        "has_en_lexicon": any(path.name == "lexicon-en-us.txt" for path in lexicons),
         "data_dir": data_dir,
         "prompt_wav": prompt_wav,
         "prompt_text": prompt_text,
@@ -998,6 +1002,19 @@ class TtsEngine:
             return (pathlib.Path(models_dir) / "tts").resolve()
         return _default_local_model_dir()
 
+    def _local_assets(self) -> dict:
+        voice = self.config.get("local_voice", "naidou")
+        root = self._local_model_dir()
+        if voice not in LOCAL_TTS_VOICES:
+            raise TtsError("未知本地语音模型")
+        if voice == "naiwa":
+            return _resolve_local_assets(root / "naiwa", shared_dir=root)
+        return _resolve_local_assets(
+            root,
+            prompt_wav_cfg=str(self.config.get("prompt_wav") or "").strip(),
+            prompt_text_cfg=str(self.config.get("prompt_text") or "").strip(),
+        )
+
     @property
     def supports_streaming(self) -> bool:
         """本地离线 ZipVoice 支持按自然分块流式边合成边播（首块 ~0.8s 即出声）。"""
@@ -1008,11 +1025,7 @@ class TtsEngine:
         if self.adapter != "local":
             return False
         try:
-            assets = _resolve_local_assets(
-                self._local_model_dir(),
-                prompt_wav_cfg=str(self.config.get("prompt_wav") or "").strip(),
-                prompt_text_cfg=str(self.config.get("prompt_text") or "").strip(),
-            )
+            assets = self._local_assets()
             num_threads = int(self.config.get("num_threads") or 4)
             _get_cached_local_engine(assets, num_threads)
             return True
@@ -1038,12 +1051,7 @@ class TtsEngine:
         if not (text or "").strip():
             raise TtsError("文本为空")
 
-        model_dir = self._local_model_dir()
-        assets = _resolve_local_assets(
-            model_dir,
-            prompt_wav_cfg=str(self.config.get("prompt_wav") or "").strip(),
-            prompt_text_cfg=str(self.config.get("prompt_text") or "").strip(),
-        )
+        assets = self._local_assets()
         spoken = normalize_local_tts_text(
             text,
             keep_racing_english=bool(assets.get("has_en_lexicon")),
@@ -1162,12 +1170,7 @@ class TtsEngine:
             _cache_put_local_audio(audio_key, full, out_sr)
 
     def _synth_local(self, text: str) -> bytes:
-        model_dir = self._local_model_dir()
-        assets = _resolve_local_assets(
-            model_dir,
-            prompt_wav_cfg=str(self.config.get("prompt_wav") or "").strip(),
-            prompt_text_cfg=str(self.config.get("prompt_text") or "").strip(),
-        )
+        assets = self._local_assets()
         spoken = normalize_local_tts_text(
             text,
             keep_racing_english=bool(assets.get("has_en_lexicon")),
@@ -1313,14 +1316,12 @@ class TtsEngine:
         """探测本地离线 TTS 模型目录是否完整（不加载模型、不抛异常）。"""
         if self.adapter != "local":
             return {"ready": self.adapter != "off", "model_dir": "", "error": None}
-        model_dir = self._local_model_dir()
+        voice = self.config.get("local_voice", "naidou")
+        root = self._local_model_dir()
+        model_dir = root / "naiwa" if voice == "naiwa" else root
         try:
-            _resolve_local_assets(
-                model_dir,
-                prompt_wav_cfg=str(self.config.get("prompt_wav") or ""),
-                prompt_text_cfg=str(self.config.get("prompt_text") or ""),
-            )
-            return {"ready": True, "model_dir": str(model_dir), "error": None}
+            assets = self._local_assets()
+            return {"ready": True, "model_dir": str(assets["model_dir"]), "error": None}
         except (TtsError, OSError, UnicodeError) as exc:
             return {"ready": False, "model_dir": str(model_dir), "error": str(exc)}
 

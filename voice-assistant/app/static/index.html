@@ -3,10 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#ffffff">
   <title>iRacing 小小领航员</title>
+  <link rel="icon" href="/static/icon.ico" sizes="any">
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/fonts.css">
   <link rel="stylesheet" href="/static/app.css">
-  <link rel="preload" href="/static/fonts/PublicSans.ttf" as="font" type="font/ttf" crossorigin>
+  <script src="/static/theme.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#ira-main">跳到主内容</a>
@@ -16,28 +19,46 @@
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
       </button>
       <div class="ira-brand pywebview-drag-region">
-        <img src="/static/avatar.png" alt="" width="28" height="28">
-        <strong>小小领航员</strong>
-        <span>Little Navigator</span>
+        <img src="/static/avatar.png" alt="" width="34" height="34">
+        <span><strong>小小领航员</strong><small lang="en">LittleNavigator</small></span>
       </div>
-      <span class="ira-session pywebview-drag-region">正在连接服务…</span>
-      <span class="titlebar-state" data-ptt-label>待机</span>
+      <button class="ira-btn command-trigger" type="button" id="ira-command-open" aria-labelledby="ira-command-label ira-command-shortcut" aria-haspopup="dialog" aria-expanded="false" aria-keyshortcuts="Control+K">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/></svg>
+        <span id="ira-command-label">查找页面或试问</span><kbd id="ira-command-shortcut">Ctrl K</kbd>
+      </button>
+      <span class="ira-session pywebview-drag-region" aria-hidden="true"></span>
+      <div class="ira-top-tools">
+        <label class="sr-only" for="ira-theme">界面主题</label>
+        <select id="ira-theme" class="ira-select" data-theme-picker><option value="system">跟随系统</option><option value="light">日间</option><option value="dark">夜间</option></select>
+        <button class="ira-btn quiet" id="ira-about-open" type="button" aria-haspopup="dialog">关于</button>
+      </div>
       <div class="window-controls">
         <button type="button" id="window-minimize" aria-label="最小化">−</button>
         <button type="button" id="window-close" aria-label="关闭程序">×</button>
       </div>
     </header>
+    <nav class="ira-bus" aria-label="四子系统状态">
+      <button type="button" class="ira-bus-item ira-bus-link" data-bus="link" data-state="off" data-go="dash">
+        <span class="ira-bus-name"><span class="ira-bus-dot"></span>游戏连接</span>
+        <span data-bus-val>读取中</span>
+      </button>
+      <button type="button" class="ira-bus-item ira-bus-link" data-bus="mic" data-state="off" data-go="asr">
+        <span class="ira-bus-name"><span class="ira-bus-dot"></span>麦克风</span>
+        <span data-bus-val>读取中</span>
+      </button>
+      <button type="button" class="ira-bus-item ira-bus-link" data-bus="ai" data-state="off" data-go="ai">
+        <span class="ira-bus-name"><span class="ira-bus-dot"></span>AI 工程师</span>
+        <span data-bus-val>读取中</span>
+      </button>
+      <button type="button" class="ira-bus-item ira-bus-link" data-bus="tts" data-state="off" data-go="tts">
+        <span class="ira-bus-name"><span class="ira-bus-dot"></span>语音合成</span>
+        <span data-bus-val>读取中</span>
+      </button>
+    </nav>
 
     <div class="ira-body">
       <div id="nav-scrim" hidden></div>
       <aside class="ira-sidebar" id="ira-navigation">
-        <div class="sidebar-scope">
-          <span class="scope-mark"></span>
-          <div>
-            <strong>iRacing 工程台</strong>
-            <span>AI 领航 · 本地语音合成</span>
-          </div>
-        </div>
         <nav class="ira-nav" aria-label="功能导航">
           <div class="ira-navgroup">
             <div class="ira-navgroup-title">比赛</div>
@@ -57,10 +78,19 @@
             <button type="button" class="ira-navbtn" id="ira-tab-debug" data-nav="debug" aria-controls="ira-panel-debug"><i data-lucide="terminal" aria-hidden="true"></i><span>文字试问</span></button>
           </div>
         </nav>
-        <footer class="ira-navfoot"><strong>小小领航员</strong><span>连接中…</span></footer>
+        <footer class="ira-navfoot">
+          <div class="sidebar-version"><span class="ira-num" data-version>—</span><button type="button" class="text-button" id="ira-nav-about">关于小小领航员</button></div>
+          <div class="app-partners" role="group" aria-label="致谢与赞助">
+            <img src="/static/sponsors/moondrop-racing.png" data-logo-light="/static/sponsors/moondrop-racing.png" data-logo-dark="/static/sponsors/moondrop-racing-dark.png" alt="MoonDrop Racing" width="400" height="124">
+            <img src="/static/sponsors/ifp-wargame.png" data-logo-light="/static/sponsors/ifp-wargame.png" data-logo-dark="/static/sponsors/ifp-wargame-dark.png" alt="IFP Wargame" width="320" height="112">
+            <img class="drag-partner" src="/static/sponsors/drag-on-xtt.png" alt="Drag-On XTT Racing" width="560" height="240">
+            <span>个人赞助 <b>@oo</b></span>
+          </div>
+        </footer>
       </aside>
 
       <main class="ira-main" id="ira-main" tabindex="-1">
+        <div class="ira-notice" id="connection-notice" role="status">正在读取连接状态…</div>
         <!-- 1. 比赛控制台 -->
         <section class="ira-view" id="ira-panel-dash" data-view-panel="dash" aria-labelledby="heading-dash">
           <div class="ira-vhead">
@@ -70,36 +100,24 @@
             </div>
             <button class="ira-btn" data-go="debug" type="button">文字试问 ↗</button>
           </div>
-          <div class="ira-notice" id="connection-notice" role="status">正在读取连接状态…</div>
-          <div class="ira-bus" aria-label="运行状态">
-            <div class="ira-bus-item" data-bus="link" data-state="off">
-              <span class="ira-bus-name"><span class="ira-bus-dot"></span>游戏连接</span>
-              <span data-bus-val>读取中</span>
-            </div>
-            <button type="button" class="ira-bus-item ira-bus-link" data-bus="mic" data-state="off" data-go="asr">
-              <span class="ira-bus-name"><span class="ira-bus-dot"></span>麦克风</span>
-              <span data-bus-val>读取中</span>
-            </button>
-            <button type="button" class="ira-bus-item ira-bus-link" data-bus="ai" data-state="off" data-go="ai">
-              <span class="ira-bus-name"><span class="ira-bus-dot"></span>AI 工程师</span>
-              <span data-bus-val>读取中</span>
-            </button>
-            <button type="button" class="ira-bus-item ira-bus-link" data-bus="tts" data-state="off" data-go="tts">
-              <span class="ira-bus-name"><span class="ira-bus-dot"></span>语音合成</span>
-              <span data-bus-val>读取中</span>
-            </button>
-          </div>
+
+
 
           <div class="dashboard-grid">
             <div class="dashboard-primary ira-card">
               <section class="ira-answer" aria-labelledby="answer-heading">
                 <div class="section-header">
-                  <h2 id="answer-heading">最近一次回应</h2>
-                  <span class="ira-badge" data-answer-status>等待提问</span>
+                  <div class="radio-title"><h2 id="answer-heading">最近一次回应</h2><span class="radio-channel ira-num" lang="en">TEAM RADIO / CH 01</span></div>
+                  <span class="radio-state ira-num" data-radio-state="off"><i aria-hidden="true"></i><span data-ptt-label>未监听</span></span>
                 </div>
                 <p class="ira-q">准备好，就按住说话键。</p>
                 <p class="ira-a" aria-live="polite">你的 AI 比赛工程师，随时待命。</p>
-                <div class="ira-metarow" data-answer-meta><span class="ira-meta">还没有问答记录</span></div>
+                <div class="ira-metarow"><span class="ira-badge" data-answer-status>等待提问</span><div class="ira-metarow" data-answer-meta><span class="ira-meta">还没有问答记录</span></div></div>
+                <div class="radio-wave" aria-hidden="true">
+                  <svg viewBox="0 0 230 28" preserveAspectRatio="none" width="230" height="28" fill="none">
+                    <path d="M2 13v2m5-3v4m5-7v10m5-8v6m5-5v4m5-9v14m5-12v10m5-10v10m5-13v16m5-11v6m5-10v14m5-17v20m5-23v26m5-18v10m5-9v8m5-15v22m5-17v12m5-15v18m5-14v10m5-15v20m5-17v14m5-9v4m5-16v28m5-20v12m5-16v20m5-15v10m5-9v8m5-15v22m5-16v10m5-7v4m5-13v22m5-18v14m5-11v8m5-11v14m5-10v6m5-8v10m5-12v14m5-10v6m5-11v16m5-12v8m5-6v4m5-7v10m5-7v4m5-5v6m5-7v8m5-6v4" />
+                  </svg>
+                </div>
                 <div class="answer-actions">
                   <div class="ptt-binding">
                     <kbd data-binding>—</kbd>
@@ -153,8 +171,9 @@
                 <p class="ira-meta pit-footnote">只读显示游戏中的服务勾选</p>
               </section>
               <section class="voice-note">
-                <h2>开口，就有回应</h2>
-                <p>“油还够跑完吗”<br>“分析我最近的比赛节奏”<br>“帮我取消换胎”</p>
+                <h2>赛事无线电</h2>
+                <p class="radio-guide">主动提醒 · 就位、邻车趋势、半程和方格旗</p>
+                <button class="text-button radio-overlay-link" type="button" data-go="ai" data-open-overlay>Overlay <kbd>Ctrl+Alt+O</kbd></button>
                 <div class="ira-row">
                   <button type="button" class="text-button" data-go="asr">设置说话键 ↗</button>
                   <button type="button" class="text-button" data-go="tts">试听语音 ↗</button>
@@ -274,9 +293,8 @@
             <section class="ira-card">
               <h2>输入一句话</h2>
               <form id="ira-qform" class="ira-qrow">
-                <label class="sr-only" for="ira-q">提问文字</label>
-                <input class="ira-input" id="ira-q" value="油还够跑完吗" autocomplete="off" maxlength="512" required>
-                <button class="ira-btn ira-btn-primary" type="button" id="ira-send">预检链路</button>
+                <label for="ira-q">提问内容</label>
+                <textarea class="ira-input" id="ira-q" name="question" rows="2" autocomplete="off" maxlength="512" required>油还够跑完吗</textarea>
               </form>
               <div class="ira-examples">
                 <button class="ira-chipbtn" type="button" data-q="油还够跑完吗">油还够跑完吗</button>
@@ -306,7 +324,10 @@
                 <span class="ira-meta" data-dbg-totaltime>预检耗时 — ms</span>
               </div>
               <div class="execution-area">
-                <button class="ira-btn" type="button" data-audition disabled>发送并播报</button>
+                <div class="ira-row">
+                  <button class="ira-btn" type="button" id="ira-send">预检链路</button>
+                  <button class="ira-btn ira-btn-primary" type="button" data-audition disabled>发送并播报</button>
+                </div>
                 <p class="ira-meta" data-dbg-note>预检本身不会调用大模型、改车或播报。</p>
                 <div class="debug-answer" data-dbg-answer hidden></div>
               </div>
@@ -329,6 +350,18 @@
       <button type="button" id="retry-connection">重试</button>
     </div>
   </div>
+  <dialog class="ira-dialog" id="ira-command" aria-labelledby="ira-command-title">
+    <div class="dialog-header"><h2 id="ira-command-title">查找页面或试问</h2><button class="ira-btn quiet" type="button" data-close-dialog aria-label="关闭命令面板">×</button></div>
+    <label class="sr-only" for="ira-command-input">搜索页面或输入问题</label>
+    <input class="ira-input" type="search" name="command" id="ira-command-input" placeholder="搜索页面或输入问题…" autocomplete="off" maxlength="512" aria-describedby="ira-command-hint">
+    <div class="command-results" id="ira-command-results"></div>
+    <p class="ira-meta" id="ira-command-hint"><kbd>↑</kbd> <kbd>↓</kbd> 选择 · <kbd>Enter</kbd> 打开 · <kbd>Esc</kbd> 关闭</p>
+  </dialog>
+  <dialog class="ira-dialog" id="ira-about" aria-labelledby="ira-about-title">
+    <div class="dialog-header"><h2 id="ira-about-title">关于小小领航员</h2><button class="ira-btn quiet" type="button" data-close-dialog aria-label="关闭关于">×</button></div>
+    <div class="about-brand"><img src="/static/icon-source.png" alt="小小领航员原角色图标" width="72" height="72"><div><strong>iRacing 中文语音工程师</strong><p class="ira-num" data-version>—</p></div></div>
+    <p class="ira-meta">项目源代码采用 MIT 许可，与 iRacing 官方无关。</p>
+  </dialog>
   <script src="/static/charts.js"></script>
   <script src="/static/app.js"></script>
 </body>

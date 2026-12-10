@@ -20,7 +20,7 @@
     POST /api/listen {running}      开/关 PTT 监听
     POST /api/ptt/simulate {seconds} 模拟按住 PTT（真录音真识别）
     POST /api/config {patch}        改设定（写 config.local.yaml）
-    POST /api/ai/tts/test {text?}   试听语音合成
+    POST /api/ai/tts/test {text?, local_voice?}   试听语音合成
 """
 from __future__ import annotations
 
@@ -646,12 +646,14 @@ class Service:
             return {"ok": False, "error": "AI 未配置或未启用"}
         return self.asst.ai.client.test_connection()
 
-    def ai_tts_test(self, text: str | None = None) -> dict:
+    def ai_tts_test(self, text: str | None = None, *, local_voice: str | None = None) -> dict:
         """测试语音合成：合成一句并真的播放出来，报告是否出声。"""
         tts = getattr(self.asst, "tts", None)
         if tts is None:
             pipeline = getattr(self.asst, "ai", None)
             tts = getattr(pipeline, "tts", None) if pipeline is not None else None
+        if local_voice is not None:
+            tts = self.asst.tts_preview(local_voice)
         if tts is None:
             return {"ok": False, "played": False, "error": "语音合成未配置或已关闭"}
         sample = (text or "").strip() or "注意，前方二号弯黄旗，左侧已清空。"
@@ -856,7 +858,7 @@ class Service:
                                                   "model", "voice", "speaker",
                                                   "resource_id", "format",
                                                   "sample_rate", "timeout_s",
-                                                  "model_dir", "num_threads",
+                                                  "model_dir", "local_voice", "num_threads",
                                                   "speed", "num_steps",
                                                   "radio_fx",
                                                   "prompt_wav", "prompt_text"})]:
@@ -906,9 +908,20 @@ class Service:
         current_ai = self.cfg.get("ai") or {}
         next_ai = candidate["ai"]
         request_ai = patch.get("ai") or {}
+        requested_tts = request_ai.get("tts") or {}
+        next_tts = next_ai["tts"]
+        old_voice = (current_ai.get("tts") or {}).get("local_voice", "naidou")
+        if next_tts["adapter"] == "local" and (
+            ("local_voice" in requested_tts and next_tts["local_voice"] != old_voice)
+            or (next_tts["local_voice"] == "naiwa" and "model_dir" in requested_tts)
+        ):
+            engine = self.asst._build_tts(candidate)
+            status = engine.local_status() if engine else {}
+            if not status.get("ready"):
+                raise ValueError(status.get("error") or "本地语音模型尚未就绪")
         for old, new, requested, identity in (
             (current_ai, next_ai, request_ai, ("provider", "base_url")),
-            (current_ai.get("tts") or {}, next_ai["tts"], request_ai.get("tts") or {},
+            (current_ai.get("tts") or {}, next_tts, requested_tts,
              ("adapter", "base_url")),
         ):
             same_service = all(old.get(k) == new.get(k) for k in identity)
@@ -1232,7 +1245,13 @@ class Handler(BaseHTTPRequestHandler):
                 raw_text = body.get("text")
                 if raw_text is not None and not isinstance(raw_text, str):
                     raise ValueError("text 必须是字符串")
-                self._json(self.service.ai_tts_test(raw_text))
+                local_voice = body.get("local_voice")
+                if local_voice is not None and local_voice not in cfg_mod.LOCAL_TTS_VOICES:
+                    raise ValueError("local_voice 必须是 naidou 或 naiwa")
+                if local_voice is None:
+                    self._json(self.service.ai_tts_test(raw_text))
+                else:
+                    self._json(self.service.ai_tts_test(raw_text, local_voice=local_voice))
             elif u.path == "/api/ai/review/mark":
                 self._json(self.service.ai_review_mark(
                     str(body.get("id") or ""), body.get("verdict") or ""))

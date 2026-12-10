@@ -146,6 +146,7 @@ DEFAULTS: dict[str, Any] = {
             "sample_rate": 16000,
             "timeout_s": 2.5,
             "model_dir": "",           # local 模型目录，留空默认 <models_dir>/tts
+            "local_voice": "naidou",    # naidou | naiwa，只用于 local 适配器
             "num_threads": 4,          # local CPU 线程数（1–16）
             "speed": 1.0,              # local 语速（0.5–2.0）
             "num_steps": 4,            # local 流匹配步数（1–16）
@@ -402,6 +403,7 @@ def _validate_overlay(cfg: dict) -> None:
 
 
 _TTS_ADAPTERS = ("off", "doubao", "openai", "local")
+LOCAL_TTS_VOICES = ("naidou", "naiwa")
 THINKING_MODES = ("off", "low")
 
 
@@ -428,6 +430,8 @@ def _validate_ai(cfg: dict) -> None:
         raise ValueError("ai.tts 必须是配置对象")
     if tts.get("adapter") not in _TTS_ADAPTERS:
         raise ValueError(f"ai.tts.adapter 必须是 {_TTS_ADAPTERS} 之一")
+    if tts.get("local_voice", "naidou") not in LOCAL_TTS_VOICES:
+        raise ValueError("ai.tts.local_voice 必须是 naidou 或 naiwa")
     tts_timeout = tts.get("timeout_s")
     if not _finite_number(tts_timeout) or not 0 < tts_timeout <= 2.5:
         raise ValueError("ai.tts.timeout_s 必须是 0–2.5 之间的有限数")

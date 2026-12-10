@@ -11,13 +11,13 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r voice-assistant/requirements-tested.txt
 ```
 
-模型和大量 WAV 没有放进源码仓库。先从 Releases 安装并导入 SenseVoice 模型，再从 voice-assistant/ 执行 python -m tools.download_tts_model 下载本地 TTS 模型。下面用默认当前用户安装路径示范；如果安装到了别处，替换 `--from` 后的路径。
+模型权重随安装包发布。从已安装的 v1.9.0 导入时可取得 SenseVoice 和两套本地播报模型。下面以当前用户的默认安装路径为例，路径不同时替换 `--from` 后的参数。
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/import_runtime_assets.py --from "$env:LOCALAPPDATA\Programs\LittleNavigator"
 ```
 
-这个脚本只复制模型和语音，不复制用户设置或日志。资源放在根目录的 `models/`、`build/pack/`、`build/assistant-extra/`、`build/assistant-telemetry/`，都被 `.gitignore` 排除。
+当前版本使用仓库根目录 `models/sense-voice/` 和 `models/tts/`。从旧发行版导入时，在 `voice-assistant/` 运行 `python -m tools.download_tts_model --voice naiwa` 补齐 `models/tts/naiwa/`。下载私有附件需先登录 GitHub CLI，也可用 `--from-zip` 指定已下载的官方模型包。模型 ZIP 的指纹会在解压前检查。
 
 ## 运行
 
@@ -33,8 +33,9 @@ Set-Location voice-assistant
 在 `voice-assistant/` 中：
 
 ```powershell
-..\.venv\Scripts\python.exe -m unittest discover -s tests -v
+..\.venv\Scripts\python.exe -m pytest tests -q
 ..\.venv\Scripts\python.exe -m tools.download_tts_model --check
+..\.venv\Scripts\python.exe -m tools.download_tts_model --voice naiwa --check
 ```
 
 涉及窗口依赖和打包的改动，还应对实际打包后的 exe 使用 `--window-smoke-test --sim` 检查页面加载。无窗口的服务测试不能代替 WebView2 窗口启动检查。麦克风、方向盘和真实比赛问题也需要实际设备验证。
@@ -51,9 +52,7 @@ Node.js 22 用于开发测试，发行版不需要 Node。仓库根目录执行 
 
 然后在仓库根目录执行 `npm run test:ui`。可通过 `LN_UI_URL` 指定地址，`LN_UI_OUT` 指定报告目录。测试模拟 API 写入，不会启动麦克风、调用收费 AI 或发送改车广播；预览请求使用 `play:false`。
 
-覆盖十个页面、表单标签、草稿跨页保留、分区保存、预览竞争、错误恢复、零值/缺失数据、轮胎掩码、抽屉键盘操作，以及 1440/1180/900/768/390/375px 和缩放布局。报告与截图默认保存在 `tmp/ui-qa-v1.4.5/`。测试夹具带明确模拟标记，不能代表真实比赛验收。
-
-v1.4.5 本次后端回归 539 项、浏览器回归 16 组通过。原生打包窗口仍须单独检查。
+浏览器回归覆盖八个页面、可访问标签和横向溢出，报告与截图默认保存在 `tmp/ui-qa-slim/`。完整双主题矩阵和操作验证见 `voice-assistant/tools/test_design.cjs`。
 
 ## 打包
 
@@ -75,7 +74,9 @@ v1.4.5 本次后端回归 539 项、浏览器回归 16 组通过。原生打包�
 
 安装构建脚本会验证 WebView2 安装文件的微软签名。成品及 SHA-256 校验文件输出到 `build/releases/v版本号/`。发布前检查安装、升级、实际窗口和卸载；不要把个人配置或日志带进安装包。
 
-## 补充语音
+## 旧版预录语音素材
+
+以下生成流程适用于历史预录资产。v1.9.0 安装包通过本地 ZipVoice 模型实时合成。
 
 先改 `content/assistant-telemetry-v1.1.json`。音频生成工具在 `scripts/`，需要额外安装 `imageio-ffmpeg`，并自行准备可用的豆包语音凭据。`scripts/synthesize_telemetry.py` 从环境变量 `DOUBAO_API_KEY` 或不回显输入中读取密钥。
 

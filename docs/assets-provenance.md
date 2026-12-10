@@ -69,6 +69,11 @@
 - tokens.txt 和 lexicon.txt 来自模型压缩包。英文词典来自同一模型发行页，赛车补充词典由本项目下载脚本生成。
 - prompt.wav 和 prompt.txt 由下载脚本从压缩包附带的 test_wavs 初始化。自定义参考音时请使用自己有权使用的录音。
 
+### 双模型（v1.9.0 起）
+
+- `naidou` 沿用现有安装包的本地模型、词表与参考音，保留在 `models/tts/`。
+- `naiwa` 的权重、词表、参考音及参考文本位于 `models/tts/naiwa/`。来源为 [tts-taoyuan-cc0-v1](https://github.com/xxushengcchen/LittleNavigator/releases/tag/tts-taoyuan-cc0-v1) 的 `taoyuan_zipvoice_distill_onnx_v750.zip`。发布附件的 SHA-256 为 `1ec9404d75df31ceef3963f0214a9fd8cc6caefd4321cb3bd096a57498f21c7a`。该 Release 标注训练音色底料来自 OpenFormosa Common Voice zh-TW，许可为 CC0-1.0。ZipVoice 上游模型、声码器、词典和 eSpeak NG 数据各自适用其上游许可。
+
 ### 问答等待提示音
 
 | 项目 | 记录 |

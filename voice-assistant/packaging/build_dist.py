@@ -252,16 +252,19 @@ def check_release_tts_assets(model_root: pathlib.Path, config: str) -> None:
     if tts.get("model_dir") or tts.get("prompt_wav") or tts.get("prompt_text"):
         raise ReleaseConfigError("发行版必须使用随包 models/tts 和默认参考音色")
     sys.path.insert(0, str(VA))
-    from src.tts_engine import _resolve_local_assets
+    from src.config import LOCAL_TTS_VOICES
+    from src.tts_engine import TtsEngine
 
-    assets = _resolve_local_assets(model_root)
-    for name in ("phontab", "phondata", "phonindex", "intonations"):
-        path = assets["data_dir"] / name
-        if not path.is_file() or not path.stat().st_size:
-            raise ReleaseConfigError(f"TTS eSpeak 数据缺失：{path}")
-    for key in ("encoder", "decoder", "vocoder", "tokens", "lexicon", "prompt_wav"):
-        if not assets[key].stat().st_size:
-            raise ReleaseConfigError(f"TTS 模型资产为空：{assets[key]}")
+    for voice in LOCAL_TTS_VOICES:
+        engine = TtsEngine("local", {"model_dir": str(model_root), "local_voice": voice})
+        assets = engine._local_assets()
+        for name in ("phontab", "phondata", "phonindex", "intonations"):
+            path = assets["data_dir"] / name
+            if not path.is_file() or not path.stat().st_size:
+                raise ReleaseConfigError(f"TTS eSpeak 数据缺失：{path}")
+        for key in ("encoder", "decoder", "vocoder", "tokens", "lexicon", "prompt_wav"):
+            if not assets[key].stat().st_size:
+                raise ReleaseConfigError(f"{voice} 模型资产为空：{assets[key]}")
 
 
 def main() -> int:
