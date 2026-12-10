@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import pathlib
 import shutil
+import subprocess
 import sys
 import tarfile
 import urllib.error
@@ -41,9 +42,12 @@ EN_LEXICON_URL = (
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
     "tts-models/lexicon-en-us.txt"
 )
+TAOYUAN_CC0_REPO = "xxushengcchen/LittleNavigator"
+TAOYUAN_CC0_TAG = "tts-taoyuan-cc0-v1"
+TAOYUAN_CC0_ASSET = "taoyuan_zipvoice_distill_onnx_v750.zip"
 TAOYUAN_CC0_URL = (
-    "https://github.com/xxushengcchen/LittleNavigator/releases/download/"
-    "tts-taoyuan-cc0-v1/taoyuan_zipvoice_distill_onnx_v750.zip"
+    f"https://github.com/{TAOYUAN_CC0_REPO}/releases/download/"
+    f"{TAOYUAN_CC0_TAG}/{TAOYUAN_CC0_ASSET}"
 )
 
 # 赛车专有英文音标词典（仅补充 lexicon-en-us.txt 缺失或赛事专用读法的词条，绝不覆盖 en-us 原生已准确的品牌/地名）
@@ -253,6 +257,29 @@ def _safe_extract_zip(archive: pathlib.Path, dest_dir: pathlib.Path) -> list[str
     return extracted
 
 
+def _download_via_gh_release(repo: str, tag: str, asset: str, dest: pathlib.Path) -> bool:
+    """私有仓库兜底：若本机已安装并登录 GitHub CLI (`gh`)，通过其拉取 Release 资产。"""
+    gh_bin = shutil.which("gh")
+    if not gh_bin:
+        return False
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    print(f"[鉴权下载] 检测到私有仓库资产，改用 gh CLI 拉取 {repo}@{tag}/{asset} ...", flush=True)
+    try:
+        res = subprocess.run(
+            [gh_bin, "release", "download", tag, "-R", repo, "-p", asset, "-O", str(tmp), "--clobber"],
+            check=False,
+        )
+        if res.returncode == 0 and tmp.is_file() and tmp.stat().st_size > 0:
+            tmp.replace(dest)
+            return True
+    except OSError:
+        pass
+    if tmp.exists():
+        tmp.unlink(missing_ok=True)
+    return False
+
+
 def _activate_short_prompt(dest_dir: pathlib.Path) -> bool:
     """将 3 秒精简参考音 prompt_short.{wav,txt} 设为当前 prompt.{wav,txt}。"""
     spw = dest_dir / "prompt_short.wav"
@@ -441,13 +468,20 @@ def main(argv: list[str] | None = None) -> int:
     elif args.voice == "taoyuan-cc0":
         need_taoyuan = args.force or cur_voice != "taoyuan-cc0"
         if need_taoyuan:
-            vzip = dest_dir / "taoyuan_zipvoice_distill_onnx_v750.zip"
+            vzip = dest_dir / TAOYUAN_CC0_ASSET
             url = _apply_mirror(TAOYUAN_CC0_URL, args.mirror)
             try:
                 _download_file(url, vzip, "CC0 桃园女声微调蒸馏模型 (taoyuan-cc0 v750)")
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
-                print(f"[失败] 下载 CC0 桃园女声模型包失败：{exc}", file=sys.stderr)
-                return 2
+                if not _download_via_gh_release(TAOYUAN_CC0_REPO, TAOYUAN_CC0_TAG, TAOYUAN_CC0_ASSET, vzip):
+                    print(
+                        f"[失败] 下载 CC0 桃园女声模型包失败：{exc}\n"
+                        f"提示：若当前仓库为私有，请先登录 gh CLI（`gh auth login`），"
+                        f"或手动从 GitHub Releases 下载 `{TAOYUAN_CC0_ASSET}` 后执行：\n"
+                        f"  python -m tools.download_tts_model --from-zip <zip路径>",
+                        file=sys.stderr,
+                    )
+                    return 2
             print(f"[解压] 正在覆盖写入 CC0 桃园女声权重到 {dest_dir} ...", flush=True)
             vfiles = _safe_extract_zip(vzip, dest_dir)
             voice_marker.write_text("taoyuan-cc0\n", encoding="utf-8")

@@ -66,3 +66,27 @@ def test_main_from_zip_and_short_prompt(tmp_path: pathlib.Path) -> None:
     assert (dest / "lexicon-racing.txt").is_file()
     ok, _ = dtm._check_status(dest)
     assert ok
+
+
+def test_main_falls_back_to_gh_release_on_private_repo_404(tmp_path: pathlib.Path, monkeypatch) -> None:
+    dest = tmp_path / "models_tts"
+    dest.mkdir()
+    for name in ("encoder.int8.onnx", "decoder.int8.onnx", "vocos_24khz.onnx", "tokens.txt", "lexicon.txt", "lexicon-en-us.txt"):
+        (dest / name).write_bytes(b"base")
+    (dest / "espeak-ng-data").mkdir()
+
+    def fake_download_file(url, dst, label):
+        raise dtm.urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+    def fake_gh(repo, tag, asset, dst):
+        _make_voice_zip(dst, nested=False)
+        return True
+
+    monkeypatch.setattr(dtm, "_download_file", fake_download_file)
+    monkeypatch.setattr(dtm, "_download_via_gh_release", fake_gh)
+
+    rc = dtm.main(["--dest", str(dest)])
+    assert rc == 0
+    assert (dest / "encoder.int8.onnx").read_bytes() == b"enc-taoyuan"
+    assert (dest / ".voice_pack").read_text(encoding="utf-8").strip() == "taoyuan-cc0"
+
