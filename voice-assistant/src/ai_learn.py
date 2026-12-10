@@ -436,15 +436,15 @@ class LearnStore:
             # 说不清是不是动态的，就不能当静态知识存（审计 A05）。
             return "rejected"
         if dynamic is True:
+            if (review_id is not None
+                    and self._find_by_review_id(self._templates_path,
+                                                review_id) is not None):
+                return "template"
             template = record.get("template")
             if not isinstance(template, dict):
                 return "rejected"
             if validate_template(template) is not None:
                 return "rejected"
-            if (review_id is not None
-                    and self._find_by_review_id(self._templates_path,
-                                                review_id) is not None):
-                return "template"          # 同一条确认重复提交：幂等
             self.add_template(question, template, review_id=review_id)
             return "template"
         if dynamic is None:

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import sys
 import time
 
@@ -20,7 +21,7 @@ from .listener import PttListener
 from .query_class import QueryKind
 
 
-def _followup_after_rule(asst, rec, text: str, source: str, extra: dict | None):
+def _followup_after_rule(asst, rec, text: str, source: str):
     """本地预检后接续 AI 路径，与桌面 Service 编排保持一致。"""
     if isinstance(rec, dict) and rec.get("ai_eligible"):
         kind = QueryKind(rec.get("kind") or QueryKind.UNKNOWN.value)
@@ -144,8 +145,10 @@ def _run_with_assistant(asst, cfg, args, model, threads) -> int:
         print(f"🎙 听到（{len(x) / sr:.2f}s，识别 {res.decode_sec * 1000:.0f}ms）：「{res.text}」")
         extra = {"record_s": round(len(x) / sr, 2),
                  "asr_ms": round(res.decode_sec * 1000), "asr_model": model}
-        rec = asst.ask(res.text, source="voice", extra=extra)
-        _followup_after_rule(asst, rec, res.text, "voice", extra)
+        user_radio = getattr(asst, "user_radio", nullcontext)
+        with user_radio():
+            rec = asst.ask(res.text, source="voice", extra=extra)
+            _followup_after_rule(asst, rec, res.text, "voice")
         return 0
 
     from .listener import check_input_device
@@ -157,10 +160,11 @@ def _run_with_assistant(asst, cfg, args, model, threads) -> int:
 
     def on_result(text: str, meta: dict) -> None:
         rec = asst.ask(text, source="voice", extra=meta)
-        _followup_after_rule(asst, rec, text, "voice", meta)
+        _followup_after_rule(asst, rec, text, "voice")
         print()
 
-    listener = PttListener(asr, cfg, on_result, is_busy=lambda: asst.busy or asst.player.streaming)
+    listener = PttListener(asr, cfg, on_result, is_busy=asst.ptt_output_busy,
+                           on_press=asst.begin_user_radio)
     try:
         listener.start()
         while True:

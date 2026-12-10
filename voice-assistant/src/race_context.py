@@ -23,7 +23,7 @@ ALLOWED_FIELDS: frozenset[str] = frozenset({
     "connected", "lap", "lap_completed", "lap_last", "lap_best", "laps_remain",
     "time_remain_s", "position", "class_position", "field_size",
     "fuel_level", "fuel_per_lap", "laps_of_fuel", "speed_kph",
-    "air_temp", "track_temp", "track_wetness", "relative_humidity",
+    "air_temp", "track_temp", "track_wetness", "track_wetness_label", "relative_humidity",
     "precip", "declared_wet", "wind_vel",
     "gap_ahead_s", "gap_behind_s", "gap_estimated",
     "on_pit_road", "pits_open", "incident_count",
@@ -125,6 +125,9 @@ def _now_layer(s: Snapshot) -> dict:
         "speed_kph": _round(s.speed_kph, 0),
         "air_temp": _round(s.air_temp, 1), "track_temp": _round(s.track_temp, 1),
         "track_wetness": s.track_wetness,
+        "track_wetness_label": ("湿地" if s.declared_wet is True else
+                                {"dry": "干地", "damp": "微湿", "wet": "湿地"}
+                                .get(s.wetness_word())),
         "relative_humidity": _round(s.relative_humidity, 2),
         "precip": _round(s.precip, 2), "declared_wet": s.declared_wet,
         "wind_vel": _round(s.wind_vel, 1),
@@ -220,7 +223,9 @@ def _derived_layer(s: Snapshot, laps: list[dict]) -> dict:
 
 def _session_layer(s: Snapshot) -> dict:
     out: dict = {}
-    if s.laps_remain is not None and s.lap is not None:
+    if s.total_laps is not None:
+        out["total_laps"] = s.total_laps
+    elif s.laps_remain is not None and s.lap is not None:
         out["total_laps"] = s.lap + s.laps_remain - 1
     flags = list(s.flags)
     if flags:

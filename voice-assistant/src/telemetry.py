@@ -98,6 +98,12 @@ class Snapshot:
     session_id: tuple | None = None
     session_time: float | None = None
     in_garage: bool | None = None
+    session_type: str | None = None
+    session_state: int | None = None
+    is_on_track: bool | None = None
+    session_time_total_s: float | None = None
+    track_name: str | None = None
+    total_laps: int | None = None
     t: float = field(default_factory=time.time)
 
     # 天气
@@ -662,6 +668,7 @@ class IrsdkTelemetry:
             connected=True, source="irsdk",
             session_id=(get("SessionUniqueID"), get("SessionNum"), get("PlayerCarIdx")),
             session_time=get("SessionTime"), in_garage=get("IsInGarage"),
+            session_state=get("SessionState"), is_on_track=get("IsOnTrack"),
             air_temp=get("AirTemp"), track_temp=get("TrackTempCrew"),
             track_wetness=get("TrackWetness"), skies=get("Skies"),
             precip=get("Precipitation"), wind_vel=get("WindVel"),
@@ -694,6 +701,13 @@ class IrsdkTelemetry:
             car_classes=get('CarIdxClass'),
         )
         weekend=get('WeekendInfo',{}) or {}
+        s.track_name = weekend.get("TrackDisplayName") or weekend.get("TrackName")
+        if s.session_id[0] in (None, 0):
+            weekend_id = weekend.get("SubSessionID") or weekend.get("SessionID")
+            if weekend_id:
+                s.session_id = (weekend_id, *s.session_id[1:])
+        s.session_type, s.session_time_total_s, s.total_laps = self._session_metadata(
+            get, s.session_id)
         limit=re.fullmatch(r'\s*(\d+(?:\.\d+)?)\s*(kph|km/h|mph)\s*',str(weekend.get('TrackPitSpeedLimit','')),flags=re.I)
         if limit:s.pit_speed_limit_kph=float(limit[1])*(1.609344 if limit[2].lower()=='mph' else 1)
         turns=weekend.get('TrackNumTurns')
@@ -761,6 +775,33 @@ class IrsdkTelemetry:
                 setattr(s, name, None)
         self._err = None
         return s
+
+    def _session_metadata(self, get, session_id) -> tuple[str, float | None, int | None]:
+        cached = getattr(self, "_metadata_cache", None)
+        if cached is not None and cached[0] == session_id:
+            return cached[1]
+        sessions = (get("SessionInfo") or {}).get("Sessions") or []
+        row = next((item for item in sessions if item.get("SessionNum") == session_id[1]), None)
+        if row is None:
+            # 会话切换时结构化数据可能比实时变量晚一帧。
+            return ("unknown", None, None)
+        session_type = str(row.get("SessionType") or "").strip().casefold()
+        if "qualif" in session_type:
+            session_type = "qualify"
+        if session_type not in {"practice", "qualify", "race", "warmup"}:
+            session_type = "unknown"
+        raw_time = str(row.get("SessionTime") or "").strip()
+        time_match = re.fullmatch(r"(\d+(?:\.\d+)?)(?:\s*sec)?", raw_time)
+        duration = float(time_match[1]) if time_match else None
+        if duration is not None and not 0 < duration < 604800:
+            duration = None
+        raw_laps = str(row.get("SessionLaps") or "").strip()
+        laps = int(raw_laps) if raw_laps.isascii() and raw_laps.isdecimal() else None
+        if laps is not None and not 0 < laps <= 9999:
+            laps = None
+        result = (session_type, duration, laps)
+        self._metadata_cache = (session_id, result)
+        return result
 
     @staticmethod
     def _apply_session_results(s: Snapshot, ir) -> None:

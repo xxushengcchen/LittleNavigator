@@ -55,6 +55,9 @@ def _read_wav_bytes(blob: bytes) -> tuple[np.ndarray, int]:
     return data, sr
 
 
+RADIO_CUE_PATH = pathlib.Path(__file__).resolve().parents[1] / "assets/audio/radio_cue.wav"
+
+
 class Player:
     supports_streaming = True
 
@@ -67,9 +70,17 @@ class Player:
         self._backend = "none"
         self._sd = None
         self._winsound = None
-        self._stream_lock = threading.Lock()
+        self._stream_lock = threading.Condition()
+        self._stream_background = False
         self._stream_stop: threading.Event | None = None
         self._active_stream = None
+        self._cue_thread: threading.Thread | None = None
+        self._cue_stop: threading.Event | None = None
+        self._cue_stream = None
+        try:
+            self.radio_cue = _read_wav(RADIO_CUE_PATH)
+        except (OSError, EOFError, ValueError, wave.Error):
+            self.radio_cue = None
         # 即使启动时禁播也初始化后端，以便界面开关可以热生效。
         try:
             import sounddevice as sd
@@ -85,6 +96,82 @@ class Player:
         except ImportError:
             if self._sd is None:
                 self.enabled = False
+
+    def play_cue_async(self, samples: np.ndarray, sr: int) -> bool:
+        """启动过渡提示音。由回答播放器等它落音，合成与网络无需等待。"""
+        with self._stream_lock:
+            if (not self.enabled or not (self._sd or self._winsound)
+                    or self._stream_stop is not None or self._cue_thread is not None):
+                return False
+            stop_ev = threading.Event()
+            self._cue_stop = stop_ev
+            self._cue_thread = threading.Thread(
+                target=self._play_cue, args=(samples, sr, stop_ev),
+                name="radio-cue", daemon=True)
+            self._cue_thread.start()
+            return True
+
+    def _play_cue(self, samples, sr, stop_ev) -> None:
+        stream = None
+        try:
+            data = np.clip(samples * self.volume, -1.0, 1.0)
+            if stop_ev.is_set():
+                return
+            if self._sd is not None:
+                try:
+                    stream = self._sd.OutputStream(
+                        samplerate=sr, channels=1, dtype="float32", device=self.device)
+                    with self._stream_lock:
+                        if stop_ev.is_set():
+                            return
+                        self._cue_stream = stream
+                        stream.start()
+                    for pos in range(0, len(data), 1024):
+                        if stop_ev.is_set():
+                            return
+                        stream.write(data[pos:pos + 1024].reshape(-1, 1))
+                    if not stop_ev.is_set():
+                        stream.stop()
+                    return
+                except Exception:
+                    if self._winsound is None or stop_ev.is_set():
+                        return
+                finally:
+                    with self._stream_lock:
+                        self._cue_stream = None
+                    if stream is not None:
+                        stream.close()
+            if self._winsound is not None and not stop_ev.is_set():
+                self._play_winsound_chunk(data, sr, stop_ev.is_set, stop_ev)
+        except Exception:
+            # 提示音出错时问答仍继续。
+            pass
+        finally:
+            with self._stream_lock:
+                self._cue_thread = None
+                self._cue_stop = None
+
+    def wait_cue(self, timeout: float = 0.8, *, cancelled=None) -> bool:
+        """等自然落音。超时只中止提示音，避免两个流同时占用输出。"""
+        deadline = time.monotonic() + timeout
+        while True:
+            with self._stream_lock:
+                thread, event, stream = self._cue_thread, self._cue_stop, self._cue_stream
+            if thread is None:
+                return True
+            if (cancelled is not None and cancelled()) or time.monotonic() >= deadline:
+                event.set()
+                self._abort(stream)
+                thread.join(timeout=0.05)
+                return not thread.is_alive()
+            thread.join(timeout=min(0.02, max(0., deadline - time.monotonic())))
+
+    def _abort(self, stream) -> None:
+        if stream is not None:
+            try:
+                stream.abort()
+            except Exception as exc:
+                print(f"停止流式播放失败：{exc}", file=self.out)
 
     @property
     def backend(self) -> str:
@@ -124,6 +211,8 @@ class Player:
         """
         t0 = time.perf_counter()
         if not self.enabled or not blob:
+            return 0.0
+        if not self.wait_cue():
             return 0.0
         if self._sd is not None:
             x, sr = _read_wav_bytes(blob)
@@ -187,15 +276,25 @@ class Player:
         with self._stream_lock:
             return self._stream_stop is not None
 
-    def play_stream(self, chunks, *, on_start=None, cancelled=None) -> float:
+    @property
+    def foreground_streaming(self) -> bool:
+        with self._stream_lock:
+            return self._stream_stop is not None and not self._stream_background
+
+    def play_stream(self, chunks, *, on_start=None, cancelled=None,
+                    background: bool = False) -> float:
         """Play generated audio with bounded prefetch and cooperative cancellation."""
         if not self.enabled:
             return 0.0
         stop_ev = threading.Event()
         with self._stream_lock:
+            if (not background and self._stream_background and self._stream_stop is not None
+                    and self._stream_stop.is_set()):
+                self._stream_lock.wait_for(lambda: self._stream_stop is None, timeout=.25)
             if self._stream_stop is not None:
                 raise RuntimeError("已有语音正在播报")
             self._stream_stop = stop_ev
+            self._stream_background = background
         pending = queue.Queue(maxsize=8)
         finished = threading.Event()
         errors = []
@@ -278,6 +377,8 @@ class Player:
 
             producer = threading.Thread(target=produce, name="tts-stream-prod", daemon=True)
             producer.start()
+            if not self.wait_cue(cancelled=stopped) or stopped():
+                return 0.0
             started = time.perf_counter()
             stream = None
             try:
@@ -324,16 +425,17 @@ class Player:
             return time.perf_counter() - started
         finally:
             stop_ev.set()
-            try:
-                if producer is not None:
+            with self._stream_lock:
+                self._stream_stop = None
+                self._stream_background = False
+                self._stream_lock.notify_all()
+            if producer is not None:
+                if not background or not (cancelled is not None and cancelled()):
                     producer.join(timeout=1.0)
-                elif iterator is not None:
-                    close = getattr(iterator, "close", None)
-                    if close:
-                        close()
-            finally:
-                with self._stream_lock:
-                    self._stream_stop = None
+            elif iterator is not None:
+                close = getattr(iterator, "close", None)
+                if close:
+                    close()
 
     def _play_winsound_chunk(self, data, rate, stopped, stop_ev):
         import tempfile
@@ -367,11 +469,11 @@ class Player:
             if event is not None:
                 event.set()
             stream = self._active_stream
-        if stream is not None:
-            try:
-                stream.abort()
-            except Exception as exc:
-                print(f"停止流式播放失败：{exc}", file=self.out)
+            cue_stream = self._cue_stream
+            if self._cue_stop is not None:
+                self._cue_stop.set()
+        self._abort(cue_stream)
+        self._abort(stream)
         if self._sd is not None:
             self._sd.stop()
         if self._winsound is not None:

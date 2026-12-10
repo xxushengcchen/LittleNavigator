@@ -71,6 +71,8 @@ class HandleTests(unittest.TestCase):
         self.assertTrue(r.ok)
         self.assertEqual(r.source, "model")
         self.assertEqual(r.text, "油够跑 6.2 圈")
+        self.assertIsNone(r.template)
+        self.assertEqual(r.evidence["context"]["now"]["laps_of_fuel"], 6.2)
 
     def test_failed_check_downgrades(self):
         p = AiPipeline(cfg(mode="full"), out=io.StringIO())
@@ -134,6 +136,16 @@ class HandleTests(unittest.TestCase):
             r = p.handle("x", snap(), QueryKind.ANALYSIS, [])
         self.assertFalse(r.ok)
         ask.assert_not_called()
+
+    def test_transport_wall_clock_timeout_opens_breaker(self):
+        p = AiPipeline(cfg(mode="full"), out=io.StringIO())
+        with patch("src.llm_engine.http_transport.fetch_bytes",
+                   side_effect=TimeoutError("网络请求超过 3.0 秒没有返回")) as fetch:
+            for _ in range(4):
+                result = p.handle("油还够吗", snap(), QueryKind.ANALYSIS, [])
+                self.assertFalse(result.ok)
+        self.assertEqual(fetch.call_count, 3)
+        self.assertEqual(p.breaker.state, "open")
 
     def test_tts_failure_does_not_lose_text(self):
         c = cfg(mode="full")

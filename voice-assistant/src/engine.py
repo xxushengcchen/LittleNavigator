@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import collections
+from contextlib import contextmanager
 import functools
 import json
 import math
@@ -24,6 +25,7 @@ from . import config as cfg_mod
 from . import telemetry
 from .ai_pipeline import AiPipeline, should_engage
 from .player import Player
+from .proactive_radio import ProactiveRadio
 from .query_class import QueryKind, asks_lap_gap, classify
 from .segment_rules import is_full_split
 from .tts_engine import TtsEngine
@@ -61,7 +63,7 @@ def _format_cc_confirm(action: dict) -> str:
 def exclusive(fn):
     @functools.wraps(fn)
     def wrapped(self, *args, **kwargs):
-        with self._operation_lock:
+        with self.user_radio(), self._operation_lock:
             previous = self.busy
             self.busy = True
             try:
@@ -123,6 +125,24 @@ class Assistant:
         except Exception as exc:      # noqa: BLE001
             print(f"  ⚠ 改车控制器初始化失败：{exc}", file=self.out)
             self.car = None
+
+        self.radio = ProactiveRadio(self)
+
+    def begin_user_radio(self):
+        radio = getattr(self, "radio", None)
+        return radio.enter_foreground() if radio is not None else None
+
+    @contextmanager
+    def user_radio(self):
+        release = self.begin_user_radio()
+        try:
+            yield
+        finally:
+            if release is not None:
+                release()
+
+    def ptt_output_busy(self) -> bool:
+        return self.busy or getattr(self.player, "foreground_streaming", False) is True
 
     # ------------------------------------------------------------------ TTS / AI
     def _build_tts(self, cfg: dict) -> TtsEngine | None:
@@ -213,6 +233,9 @@ class Assistant:
         self.cfg = cfg
         if ai_changed:
             self.cancel_ai()
+            release = self.begin_user_radio()
+            if release is not None:
+                release()
 
         self.tts = self._build_tts(cfg)
         try:
@@ -253,9 +276,31 @@ class Assistant:
                 "dynamic": dynamic,
                 "clip_path": rec.get("ai_clip"),
                 "review_id": entry_id,
+                "context": (evidence.get("context")
+                            if isinstance(evidence, dict) and evidence.get("can_extract_template")
+                            else None),
                 "source_id": source_id if isinstance(source_id, str) else None,
             }
         return None
+
+    def extract_review_template(self, record: dict) -> tuple[dict | None, str]:
+        client = getattr(self.ai, "client", None)
+        ctx = record.get("context")
+        if client is None or not isinstance(ctx, dict):
+            return None, "无法生成学习模板，请确认大模型已启用且这条复盘保留了遥测。"
+
+        def cancelled():
+            snap = self.snapshot()
+            return (client is not getattr(self.ai, "client", None)
+                    or (snap.connected and snap.session_type in {"practice", "qualify", "race"}
+                        and snap.session_state not in (0, 5, 6))
+                    or (getattr(self, "radio", None) is not None and self.radio.foreground_busy()))
+
+        if cancelled():
+            return None, "请在赛节结束且无线电空闲时采纳动态回答。"
+        template = client.extract_template(record["question"], record["answer"], ctx,
+                                           cancelled=cancelled)
+        return template, "" if template is not None else "模板生成失败或超时，这条回答未入库。"
 
     def ai_status(self) -> dict:
         tts_st = self.tts_status()
@@ -291,7 +336,6 @@ class Assistant:
         self.set_heard(clean)
         self._live(state="thinking", answer="", error="")
         rec: dict = {"q": clean, "source": source, **extra}
-
         if not clean:
             p("  ✗ 识别文本为空")
             rec.update({"ok": False, "layer": "refuse", "kind": QueryKind.UNKNOWN.value,
@@ -368,6 +412,10 @@ class Assistant:
             self._log(self.miss_log, rec)
             return rec
 
+        if source == "voice":
+            cue = getattr(self.player, "radio_cue", None)
+            if isinstance(cue, tuple) and self.player.play_cue_async(*cue):
+                rec["_skip_start_beep"] = True
         rec.update({"ok": False, "layer": "ai_pending", "ai_eligible": True,
                     "reason": "已转交 AI 比赛工程师处理"})
         self._live(state="thinking", answer="", error="")
@@ -504,13 +552,14 @@ class Assistant:
     def ask_ai(self, text: str, kind: QueryKind, intent: str | None = None,
                rule_ok: bool = False, *, source: str = "voice",
                extra: dict[str, Any] | None = None) -> dict:
-        if not self._ai_request_lock.acquire(blocking=False):
-            return {"q": text, "ok": False, "layer": "ai_busy",
-                    "reason": "上一条工程师回答尚未结束"}
-        try:
-            return self._ask_ai(text, kind, intent, rule_ok, source=source, extra=extra)
-        finally:
-            self._ai_request_lock.release()
+        with self.user_radio():
+            if not self._ai_request_lock.acquire(blocking=False):
+                return {"q": text, "ok": False, "layer": "ai_busy",
+                        "reason": "上一条工程师回答尚未结束"}
+            try:
+                return self._ask_ai(text, kind, intent, rule_ok, source=source, extra=extra)
+            finally:
+                self._ai_request_lock.release()
 
     def _ask_ai(self, text: str, kind: QueryKind, intent: str | None = None,
                rule_ok: bool = False, *, source: str = "voice",
@@ -520,6 +569,7 @@ class Assistant:
         rec: dict = {"q": text, "source": source, **(extra or {}),
                      "kind": kind.value}
         rec.pop("ai_eligible", None)
+        skip_start_beep = rec.pop("_skip_start_beep", False) is True
         if self.ai is None:
             rec.update({"ok": False, "layer": "ai_unconfigured", "reason": "AI 未启用"})
             return rec
@@ -545,6 +595,7 @@ class Assistant:
                 text, snap, kind, laps,
                 rule_ok=rule_ok, intent=intent,
                 cancelled=ai_cancelled,
+                **({"skip_start_beep": True} if skip_start_beep else {}),
             )
         except Exception as exc:   # noqa: BLE001
             p(f"  ✗ AI 处理异常：{exc}")
@@ -837,7 +888,11 @@ class Assistant:
 
     def close(self):
         self._ai_epoch = getattr(self, "_ai_epoch", 0) + 1
-        self.player.stop()
+        radio = getattr(self, "radio", None)
+        if radio is not None:
+            radio.close()
+        else:
+            self.player.stop()
         self.sampler.close()
         if self.car is not None:
             self.car.close()

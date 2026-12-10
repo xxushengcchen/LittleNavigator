@@ -234,7 +234,7 @@ class AiPipeline:
     # ------------------------------------------------------------------
     def handle(self, question: str, snap, kind: QueryKind, laps: list[dict],
                rule_ok: bool = False, intent: str | None = None,
-               cancelled=None) -> AiResult:
+               cancelled=None, skip_start_beep: bool = False) -> AiResult:
         """走完整条链。任何失败都返回 ok=False，不抛异常给引擎。
 
         ``cancelled``（审计 A12）：可选的取消探针。AI 被关闭/切换后，在途请求
@@ -301,7 +301,8 @@ class AiPipeline:
                 self._notify_live(result.text)
                 self._maybe_speak(result.text, result, before_play=freshness,
                                   cancelled=is_cancelled,
-                                  during_play=lambda: freshness(check_deadline=False))
+                                  during_play=lambda: freshness(check_deadline=False),
+                                  skip_start_beep=skip_start_beep)
                 # 审计复审：取消可能发生在 TTS 合成期间，此时 live 已经写了
                 # 旧答案；取消后必须把 Overlay 复位，不能停在旧答案/思考中。
             if result.checks.get("cancelled") or is_cancelled():
@@ -344,7 +345,10 @@ class AiPipeline:
         try:
             payload = self.client.ask(ctx, question)
         except LlmError as exc:
-            timed_out = "timeout" in str(exc).lower() or "超时" in str(exc)
+            cause = exc.__cause__
+            timed_out = (isinstance(cause, TimeoutError)
+                         or isinstance(getattr(cause, "reason", None), TimeoutError)
+                         or "timeout" in str(exc).lower() or "超时" in str(exc))
             self.breaker.record(self.client.last_latency_ms or 0, timed_out)
             return done(AiResult(reason=f"模型调用失败：{exc}"))
 
@@ -382,7 +386,7 @@ class AiPipeline:
         confidence = payload.get("confidence")
         if confidence is not None and (isinstance(confidence, bool)
                                        or not isinstance(confidence, (int, float))
-                                       or confidence != confidence):
+                                       or not 0 <= confidence <= 1):
             return done(AiResult(reason="模型返回格式异常：confidence 不是有限数值"))
 
         ok, checks = answer_checks.run_all(payload, ctx, question,
@@ -391,13 +395,13 @@ class AiPipeline:
             return done(AiResult(reason="校验未通过：" + checks.get("reasons", ""),
                                  checks=checks, evidence={'answer': text, 'context': ctx}))
 
-        # A05：模板决定能否复用，不决定答案是否依赖会过期的数据。
-        # 缺失/null dynamic 也不能经 engine 的 bool() 变成静态知识；
-        # 当前已校验文字仍可显示，但没有明确动态声明时不接纳模板。
+        # 缺失 dynamic 按动态处理，防止赛后把实时结论存成静态知识。
+        # 复盘仅在用户手动采纳后使用本次实际送检的上下文生成模板。
         result = AiResult(
             ok=True, text=text, source="model", checks=checks,
-            dynamic=dynamic is not False,
-            template=template if dynamic is True else None)
+            dynamic=dynamic is not False or bool(data_used),
+            template=template if dynamic is True else None,
+            evidence={"answer": text, "context": ctx, "can_extract_template": dynamic is True})
         return speak(result)
 
     # ------------------------------------------------------------------
@@ -490,7 +494,8 @@ class AiPipeline:
             pass
 
     def _maybe_speak(self, text: str, result: AiResult, before_play=None,
-                      cancelled=None, during_play=None) -> None:
+                      cancelled=None, during_play=None,
+                      skip_start_beep: bool = False) -> None:
         """有 TTS 就合成并**播放**；失败只记一笔，文字照常返回。
 
         刻意捕获 `Exception` 而不只是 `TtsError`：TTS 是可选装饰，
@@ -531,7 +536,8 @@ class AiPipeline:
 
                 def checked_chunks():
                     nonlocal first_ms, stale
-                    for chunk in self.tts.synth_stream(text, cancelled=stop_playing):
+                    options = {"skip_start_beep": True} if skip_start_beep else {}
+                    for chunk in self.tts.synth_stream(text, cancelled=stop_playing, **options):
                         if stop_playing():
                             return
                         if first_ms is None:

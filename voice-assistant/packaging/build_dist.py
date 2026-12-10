@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import pathlib
 import re
 import shutil
@@ -32,6 +33,13 @@ PROJ = VA.parent                                        # iRacing spotter/
 PKG = VA / "packaging"
 DIST = PROJ / "build" / "dist"
 APP_NAME = "小小领航员"
+CUE_RELATIVE_PATH = pathlib.Path("assets/audio/radio_cue.wav")
+CUE_SHA256 = "10c8146de94e00b9db7e18011cc8c877e7cc2ba8bf898fd634780edcdda6466c"
+
+
+def check_release_cue(path: pathlib.Path) -> None:
+    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != CUE_SHA256:
+        raise ValueError(f"发行提示音缺失或 SHA-256 不一致：{path}")
 
 
 class ReleaseConfigError(ValueError):
@@ -273,6 +281,7 @@ def main() -> int:
         return 0
 
     release_config = make_config()
+    check_release_cue(VA / CUE_RELATIVE_PATH)
     tts_src = PROJ / "models" / "tts"
     if not args.no_assets:
         check_release_tts_assets(tts_src, release_config)
@@ -298,6 +307,8 @@ def main() -> int:
          "--distpath", str(dist),
          "--workpath", str(PROJ / "build" / "pyinstaller"),
          str(PKG / "xiaoxiao.spec")], cwd=str(VA))
+
+    check_release_cue(out_dir / "_internal" / CUE_RELATIVE_PATH)
 
     # ---- 铺配置与本地模型 ----
     (out_dir / "config.yaml").write_text(release_config, encoding="utf-8")

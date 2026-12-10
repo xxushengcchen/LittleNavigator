@@ -19,6 +19,7 @@ import base64
 import collections
 import io
 import json
+import os
 import pathlib
 import re
 import sys
@@ -339,6 +340,9 @@ def normalize_local_tts_text(text: str, *, keep_racing_english: bool = False) ->
     )
     # 消除中文字符之间多余空格，保持播报连贯
     out = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", out)
+    # 独立的数量用「两」。序号、编号和小数仍沿用「二」。
+    out = re.sub(r"(?<![第零〇一二两三四五六七八九十百千万亿幺点负正之])二(?=圈|升|辆|台|套|张|次|个|条)",
+                 "两", out)
     out = re.sub(r"[ \t]{2,}", " ", out)
     return out.strip()
 
@@ -525,6 +529,7 @@ def apply_team_radio_fx_chunk(
     is_first: bool = True,
     is_last: bool = True,
     chunk_index: int = 0,
+    skip_start_beep: bool = False,
 ) -> np.ndarray:
     """对单个流式分块施加车队无线电音效（Team Radio DSP，< 1 ms CPU、零新依赖）。
 
@@ -571,13 +576,13 @@ def apply_team_radio_fx_chunk(
     # 4. 仅首尾分块附加车队电台 PTT 提示音与静噪咔哒；跨分块边界做 6 ms 柔和淡入淡出防咔哒
     gap = np.zeros(max(1, int(sr * 0.025)), dtype=np.float32)
     parts: list[np.ndarray] = []
-    if is_first:
+    if is_first and not skip_start_beep:
         beep_len = max(1, int(sr * 0.028))
         t_b = np.arange(beep_len, dtype=np.float32) / sr
         env_b = np.sin(np.pi * np.linspace(0.0, 1.0, beep_len, dtype=np.float32)) ** 2
         start_cue = (0.14 * env_b * np.sin(2.0 * np.pi * 1320.0 * t_b)).astype(np.float32)
         parts.extend([start_cue, gap])
-    else:
+    elif not is_first:
         fi = min(int(sr * 0.006), y.size // 4)
         if fi > 1:
             y = y.copy()
@@ -803,6 +808,27 @@ def _create_sherpa_zipvoice(assets: dict, num_threads: int):
         return sherpa_onnx.OfflineTts(cfg)
 
 
+def _data_directory_fingerprint(directory: pathlib.Path) -> tuple:
+    """Record all eSpeak files without resolving hundreds of ordinary paths."""
+    root = directory.resolve()
+    files = []
+    pending = [(root, "")]
+    while pending:
+        parent, prefix = pending.pop()
+        with os.scandir(parent) as entries:
+            for entry in entries:
+                name = prefix + entry.name
+                if entry.is_dir(follow_symlinks=False):
+                    if os.path.isjunction(entry.path):
+                        continue
+                    pending.append((entry.path, name + "/"))
+                elif entry.is_file():
+                    st = entry.stat()
+                    link_target = os.path.realpath(entry.path) if entry.is_symlink() else None
+                    files.append((name, st.st_mtime_ns, st.st_size, link_target))
+    return str(root), tuple(sorted(files))
+
+
 def _local_asset_fingerprint(assets: dict, num_threads: int) -> tuple:
     """计算本地模型与参考音指纹，用于进程内模型实例缓存与短句音频缓存。"""
     pw: pathlib.Path = assets["prompt_wav"]
@@ -821,7 +847,7 @@ def _local_asset_fingerprint(assets: dict, num_threads: int) -> tuple:
         str(dec.resolve()), dec.stat().st_mtime_ns,
         file_signature(assets["vocoder"]),
         file_signature(assets["tokens"]),
-        tuple(file_signature(p) for p in sorted(assets["data_dir"].rglob("*")) if p.is_file()),
+        _data_directory_fingerprint(assets["data_dir"]),
         lex_sig,
         str(pw.resolve()), pw.stat().st_mtime_ns,
         assets["prompt_text"],
@@ -995,6 +1021,7 @@ class TtsEngine:
         text: str,
         *,
         cancelled: Callable[[], bool] | None = None,
+        skip_start_beep: bool = False,
     ) -> Iterator[tuple[np.ndarray, int]]:
         """流式逐块合成 `(float32_samples, sample_rate)`，每算完一块立刻产出。
 
@@ -1048,6 +1075,7 @@ class TtsEngine:
             speed,
             num_steps,
             radio_fx,
+            radio_fx and skip_start_beep,
         )
         if cacheable:
             cached = _cache_get_local_audio(audio_key)
@@ -1112,7 +1140,8 @@ class TtsEngine:
                 raise TtsError(f"第 {idx + 1} 个语音分块无有效音频")
             if radio_fx:
                 seg = apply_team_radio_fx_chunk(
-                    seg, sr, is_first=is_first, is_last=is_last, chunk_index=idx)
+                    seg, sr, is_first=is_first, is_last=is_last, chunk_index=idx,
+                    skip_start_beep=skip_start_beep)
             else:
                 peak = float(np.max(np.abs(seg)))
                 if peak > _LOCAL_MAX_PEAK > 0:

@@ -112,12 +112,15 @@ class PipelineDynamicFlagTests(unittest.TestCase):
 
 
 class PromptContractTests(unittest.TestCase):
-    def test_prompt_asks_for_template_structure(self):
+    def test_live_prompt_requests_only_live_response_fields(self):
         from src.llm_engine import LlmClient
         c = LlmClient("http://x", "k", "m")
         system = c._payload({"now": {}}, "q")["messages"][0]["content"]
-        for need in ("template", "dynamic", "params", "rules", "when", "兜底"):
-            self.assertIn(need, system, f"提示词缺少 {need}")
+        for field in ("answer", "confidence", "refused", "data_used", "dynamic",
+                      "track_wetness_label"):
+            self.assertIn(field, system)
+        for field in ("template", "params", "rules", "when"):
+            self.assertNotIn(field, system)
 
 
 if __name__ == '__main__':

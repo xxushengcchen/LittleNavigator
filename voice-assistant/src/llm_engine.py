@@ -84,7 +84,7 @@ def thinking_params(base_url: str, model: str, mode: str) -> dict:
     return {}
 
 
-def _post_json(url: str, body: dict, headers: dict, timeout: float) -> dict:
+def _post_json(url: str, body: dict, headers: dict, timeout: float, *, cancelled=None) -> dict:
     """一次性 POST 并解析 JSON。抽成模块级函数便于测试替换。
 
     走 http_transport：不跟随跳转（S02）、限 1 MiB、按墙钟返回（A13/A14）。
@@ -93,7 +93,8 @@ def _post_json(url: str, body: dict, headers: dict, timeout: float) -> dict:
     try:
         raw_bytes = http_transport.fetch_bytes(
             "POST", url, headers, data, deadline_s=timeout,
-            max_bytes=http_transport.DEFAULT_JSON_LIMIT)
+            max_bytes=http_transport.DEFAULT_JSON_LIMIT, reuse_https=True,
+            **({"cancelled": cancelled} if cancelled is not None else {}))
     except http_transport.HttpFailure as exc:
         raise LlmError(exc.message) from None
     raw = raw_bytes.decode("utf-8", "replace")
@@ -155,19 +156,13 @@ def system_prompt() -> str:
             "（如 lap_last_spoken、lap_best_spoken、time_remain_spoken）："
             "它已经是口语化的「分秒」说法，直接原样使用，不要自己把秒换算成分秒，"
             "也不要改写其中的数字。只有没有对应 *_spoken 字段时，才引用原始数值字段。"
-            "\n\n若答案依赖会变化的数值（油量、圈数、胎温、差距等），"
-            "必须在 template 里给出可复用的条件模板，让下次能换新数值重算："
-            '{"params": ["字段名..."], '
-            '"rules": [{"when": "字段 >= 字段 * 1.15", "say": "含 {字段} 的句子"}, '
-            '{"when": "true", "say": "兜底句"}]}。'
-            "when 只允许『字段 比较符 数字或字段』、可选再乘一个数字，"
-            "或字符串 true；必须有 true 兜底分支；"
-            "say 里的 { } 占位符只能来自 params。"
-            "若答案不依赖任何会变化的数值（纯知识），template 给 null 并把 "
-            "dynamic 设为 false。"
+            "\n\n赛道干湿以 track_wetness_label 为准，track_wetness=1 不表示湿地。"
+            "按当前秒差比较邻车时，较小者更近且优先留意；无趋势数据就不猜谁在逼近。"
+            "车速、挡位、温度只报观测值，不推断整车正常。缺少 laps_spare 时只报续航，不断言足以完赛。"
+            "只有单圈对比时，不推断多圈节奏是否稳定。"
+            "若答案依赖会变化的遥测（包括状态、旗语或数值），dynamic 设为 true；纯知识才为 false。"
             '\n\n只输出 JSON：{"answer": "...", "confidence": 0.0-1.0, '
-            '"refused": false, "data_used": ["字段名", ...], '
-            '"dynamic": true 或 false, "template": 模板或 null}'
+            '"refused": false, "data_used": ["字段名", ...], "dynamic": true 或 false}'
         )
 
 
@@ -252,18 +247,22 @@ class LlmClient:
         if not self.api_key:
             raise LlmError("未配置 api_key")
 
-        acquired = self._gate.acquire(timeout=self.timeout_s)
-        if not acquired:
-            raise LlmError("上一个请求还没结束")
         started = time.monotonic()
+        timeout = self.timeout_s
+        if not self._gate.acquire(blocking=False):
+            if not self._gate.acquire(timeout=timeout):
+                raise LlmError("上一个请求还没结束")
+            timeout -= time.monotonic() - started
         try:
+            if timeout <= 0:
+                raise LlmError("模型请求等待超时")
             body = self._payload(ctx, question)
             headers = {
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
             }
             try:
-                data = _post_json(self._endpoint(), body, headers, self.timeout_s)
+                data = _post_json(self._endpoint(), body, headers, timeout)
             except urllib.error.HTTPError as exc:
                 detail = ""
                 try:
@@ -289,6 +288,76 @@ class LlmClient:
         finally:
             self.last_latency_ms = (time.monotonic() - started) * 1000
             self._gate.release()
+
+    def _background_text(self, system: str, data: dict, *, max_tokens: int,
+                         timeout_s: float, cancelled=None) -> str | None:
+        if (not self.api_key or (cancelled is not None and cancelled())
+                or not self._gate.acquire(blocking=False)):
+            return None
+        try:
+            if cancelled is not None and cancelled():
+                return None
+            body = {
+                "model": self.model,
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
+                ],
+                "max_tokens": max_tokens,
+                "temperature": 0,
+                **thinking_params(self.base_url, self.model, "off"),
+            }
+            headers = {"Content-Type": "application/json",
+                       "Authorization": f"Bearer {self.api_key}"}
+            if cancelled is None:
+                result = _post_json(self._endpoint(), body, headers, timeout_s)
+            else:
+                result = _post_json(self._endpoint(), body, headers, timeout_s,
+                                    cancelled=cancelled)
+            text = result["choices"][0]["message"]["content"]
+            if isinstance(text, str) and not (cancelled and cancelled()):
+                return text.strip() or None
+        except (LlmError, OSError, ValueError, TypeError, KeyError, IndexError,
+                http_transport.Cancelled):
+            return None
+        finally:
+            self._gate.release()
+        return None
+
+    def extract_template(self, question: str, answer: str, ctx: dict,
+                         *, cancelled=None) -> dict | None:
+        from .ai_learn import validate_template
+
+        raw = self._background_text(
+            '把已验收的赛场回答改写成可重算的条件模板。只输出 JSON：'
+            '{"params":["字段名"],"rules":[{"when":"true","say":"含 {字段名} 的短句"}]}。'
+            'params 与占位符必须来自遥测中的真实字段。不得把本次动态遥测数值硬编码进话术。'
+            'when 仅支持 true 或「字段 比较符 数字或字段」右侧可乘一个数字。必须有 true 兜底。',
+            {"question": question, "answer": answer, "context": ctx},
+            max_tokens=300, timeout_s=self.timeout_s, cancelled=cancelled)
+        if raw is None:
+            return None
+        try:
+            template = json.loads(raw)
+        except ValueError:
+            return None
+        return (template if isinstance(template, dict)
+                and validate_template(template) is None else None)
+
+    def greet_ready(self, session_type: str, track_name: str,
+                    *, cancelled=None) -> str | None:
+        return self._background_text(
+            "为小小领航员生成一句 8 至 18 字的自然中文就位问候，仅输出正文。"
+            "不要给驾驶指令、不要捏造比赛事实、不要使用数字。",
+            {"session_type": session_type, "track_name": track_name},
+            max_tokens=40, timeout_s=3.0, cancelled=cancelled)
+
+    def race_radio(self, event: str, ctx: dict, *, cancelled=None) -> str | None:
+        return self._background_text(
+            "你是小小领航员。根据事件和遥测写一句 20 至 38 字的自然中文无线电播报。"
+            "半程汇报状态并鼓励，完赛按成绩庆祝或安慰。仅输出正文。"
+            "只引用已有数据，数字使用阿拉伯数字，原样引用，不推测、不下达驾驶指令。",
+            {"event": event, **ctx}, max_tokens=80, timeout_s=2.5, cancelled=cancelled)
 
     # ------------------------------------------------------------------
     def _judge_payload(self, question: str, candidates: list) -> dict:

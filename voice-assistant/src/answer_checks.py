@@ -32,6 +32,7 @@ _CN_MEASURE_PATTERNS = (
     re.compile(r"下一[圈次名段个]"),
     re.compile(r"第一[次圈名个]"),
     re.compile(r"同一[圈次名个]"),
+    re.compile(r"两者|一样(?=$|[\s，。！；、,.!?]|快|慢|高|低|多|少)"),
     # 「最近一圈 83.512」这类：中文数字是量词，真正的数值是后面的阿拉伯数字。
     # 实测三个问句（前车圈速/圈速稳定吗/有没有进步）都栽在这里——回答里
     # 明明只有阿拉伯数字，却被「一圈」判成中文数字表述。
@@ -158,7 +159,7 @@ _UNIT_FIELD_CATEGORIES: dict[str, set[str]] = {
     "speed": {"speed_kph"},
     "position": {"position", "class_position", "pos"},
     "gear": {"gear"},
-    "percent": {"track_wetness", "relative_humidity", "precip"},
+    "percent": {"relative_humidity", "precip"},
 }
 _UNIT_TOKENS: tuple[tuple[str, str], ...] = (
     ("公里每小时", "speed"), ("公里/小时", "speed"), ("km/h", "speed"),
@@ -285,6 +286,65 @@ def check_content(answer: str, question: str) -> str | None:
         match = regex.search(text)
         if match:
             return f"回答含{label}：{match.group(0)}"
+    return None
+
+
+_WET_CLAIM = re.compile(r"湿地|(?:有|出现|存在)积水|湿滑|(?:换|上|用)雨胎|(?:路面|赛道)(?:有点|偏|很|已经|还是)?湿")
+_DRY_CLAIM = re.compile(r"干地|全干|完全干燥")
+_NEGATED_CLAIM = re.compile(r"(?:不(?:是|算|太|用|需要|必)?|并非|还没(?:有)?|没(?:有)?|无|无需|未见|未|别|还未|不用急着|无需考虑|不建议|不必急着)(?:很|明显|到|达到)?$")
+_CONDITIONAL_CLAUSE = re.compile(r"^(?:如(?:果)?|假如|要是|等到|一旦|除非)")
+
+
+def check_track_wetness(answer: str, ctx: dict) -> str | None:
+    now = ctx.get("now", {})
+    wetness = now.get("track_wetness")
+    declared = now.get("declared_wet") is True
+    if declared or (type(wetness) is int and wetness >= 4):
+        conflict, actual = _DRY_CLAIM, "湿地"
+    elif type(wetness) is int and wetness == 1:
+        conflict, actual = _WET_CLAIM, "干地"
+    else:
+        return None
+
+    for clause in re.split(r"[，,。！；;：:\n]", answer):
+        clause = clause.strip()
+        if _CONDITIONAL_CLAUSE.match(clause) or clause.endswith(("？", "?")):
+            continue
+        for match in conflict.finditer(clause):
+            if not _NEGATED_CLAIM.search(clause[:match.start()]):
+                return f"赛道干湿结论与遥测不一致（当前为{actual}）"
+    return None
+
+
+_FUEL_FINISH = re.compile(
+    r"(?:油量?|燃油)(?:肯定|应该|可能|完全|还)?(?:够用|不够用|足够完赛|够(?:跑|坚持|撑)到终点|够完赛|不够完赛)"
+)
+_CAR_HEALTH = re.compile(
+    r"(?:车况|整车|发动机|引擎|车辆状态)(?:都|一切|很|目前|当前|是)?(?:正常|没(?:有)?问题|无异常)"
+)
+_NEIGHBOR_PRIORITY = re.compile(
+    r"先(?:看|盯|留意|注意|关注)(?:一下)?[前后]车|(?:优先|最要|最该)(?:留意|注意|关注)[前后]车"
+)
+
+
+def check_race_conclusions(answer: str, ctx: dict, question: str) -> str | None:
+    if _CAR_HEALTH.search(answer):
+        return "车况结论不能由车速、挡位或单项温度确定"
+    if _FUEL_FINISH.search(answer) and ctx.get("derived", {}).get("laps_spare") is None:
+        return "没有可靠的剩余圈数，无法确认油量能否撑到完赛"
+    if not any(word in question for word in ("差距", "距离", "秒差", "更近")):
+        return None
+    now = ctx.get("now", {})
+    ahead, behind = now.get("gap_ahead_s"), now.get("gap_behind_s")
+    if not (isinstance(ahead, (int, float)) and isinstance(behind, (int, float))):
+        return None
+    if ahead == behind:
+        return None
+    farther = "前车" if ahead > behind else "后车"
+    if re.search(rf"{farther}(?:还|明显|要)?更近", answer) or any(
+        match[0].endswith(farther) for match in _NEIGHBOR_PRIORITY.finditer(answer)
+    ):
+        return "回答中的邻车比较与前后秒差不一致"
     return None
 
 
@@ -585,7 +645,8 @@ def run_all(payload: dict, ctx: dict, question: str, max_chars: int
         ("length", check_length(answer, max_chars)),
         ("data", check_data((payload or {}).get("data_used", []), ctx)),
         ("number", check_numbers(answer, ctx, question)),
-        ("content", check_content(answer, question)),
+        ("content", check_content(answer, question) or check_track_wetness(answer, ctx)
+         or check_race_conclusions(answer, ctx, question)),
     ):
         checks[name] = "fail" if failed else "pass"
         if failed:

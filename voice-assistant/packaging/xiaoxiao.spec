@@ -15,6 +15,7 @@ VA = pathlib.Path(SPECPATH).resolve().parent          # voice-assistant/
 datas = [
     (str(VA / "app" / "static"), "app/static"),       # 界面（HTML/JS）
     (str(VA / "VERSION"), "."),
+    (str(VA / "assets" / "audio" / "radio_cue.wav"), "assets/audio"),
 ]
 
 def _collect_license_datas(package_names):

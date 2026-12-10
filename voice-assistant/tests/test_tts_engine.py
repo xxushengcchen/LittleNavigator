@@ -280,6 +280,18 @@ class LocalZipvoiceTtsTests(unittest.TestCase):
             "第二赛段慢了一分零五秒零八，油量十五升",
         )
 
+    def test_normalize_uses_liang_for_quantities_and_er_for_ordinals(self):
+        from src.tts_engine import normalize_local_tts_text
+
+        for text, expected in (
+            ("现在第3圈，已完成2圈。", "现在第三圈，已完成两圈。"),
+            ("剩二圈，进站补2L。", "剩两圈，进站补两升。"),
+            ("第 2 圈，2号弯，2档。", "第二圈，二号弯，二档。"),
+            ("快2秒，剩2.2圈，还能跑12圈。", "快二秒，剩二点二圈，还能跑十二圈。"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(normalize_local_tts_text(text), expected)
+
     def test_local_synth_clamps_speed_for_short_text_and_retries_empty(self):
         import tempfile
         from types import SimpleNamespace
@@ -501,6 +513,27 @@ class LocalZipvoiceTtsTests(unittest.TestCase):
         # 首尾经余弦淡入淡出，边界接近零，无拼接咔哒声
         self.assertLess(abs(float(joined[0])), 1e-4)
         self.assertLess(abs(float(joined[-1])), 1e-4)
+
+    def test_espeak_fingerprint_detects_same_size_update_and_file_removal(self):
+        import os
+        import pathlib
+        import tempfile
+        from src.tts_engine import _data_directory_fingerprint
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data = pathlib.Path(tmp)
+            nested = data / "lang"
+            nested.mkdir()
+            p = nested / "dict"
+            p.write_bytes(b"first")
+            original = _data_directory_fingerprint(data)
+            st = p.stat()
+            p.write_bytes(b"later")
+            os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+            updated = _data_directory_fingerprint(data)
+            self.assertNotEqual(original, updated)
+            p.unlink()
+            self.assertNotEqual(updated, _data_directory_fingerprint(data))
 
     def test_synth_stream_yields_incrementally_caches_short_and_honors_cancel(self):
         import tempfile

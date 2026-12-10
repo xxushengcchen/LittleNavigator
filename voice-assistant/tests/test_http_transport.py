@@ -6,9 +6,11 @@
 from __future__ import annotations
 
 import threading
+import io
 import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import Mock, patch
 
 from src import http_transport
 
@@ -108,6 +110,75 @@ class HttpTransportTests(unittest.TestCase):
     def test_cancel_raises_cancelled(self):
         with self.assertRaises(http_transport.Cancelled):
             http_transport.fetch_bytes("GET", self.url + "/x", cancelled=lambda: True)
+
+
+class DirectHttpsReuseTests(unittest.TestCase):
+    def setUp(self):
+        self.pool = {}
+        self.calls = []
+        self.connections = []
+        self.responses = []
+        for target, options in (
+            ("src.http_transport._idle_https", {"new": self.pool}),
+            ("src.http_transport.urllib.request.getproxies", {"return_value": {}}),
+            ("src.http_transport.select.select", {"return_value": ([], [], [])}),
+            ("src.http_transport.http.client.HTTPSConnection", {"side_effect": self.connect}),
+        ):
+            mock = patch(target, **options)
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def connect(self, host, port, *, timeout):
+        conn = Mock()
+        conn.request.side_effect = lambda method, path, **kw: self.calls.append(
+            ((host, port), method, path, kw["headers"].get("Authorization")))
+        conn.getresponse.side_effect = self.response
+        self.connections.append(conn)
+        return conn
+
+    def response(self):
+        status, data, will_close = self.responses.pop(0) if self.responses else (200, b"ok", False)
+        response = io.BytesIO(data)
+        response.status = status
+        response.will_close = will_close
+        response.headers = {"Content-Length": str(len(data))}
+        return response
+
+    def post(self, url="https://a.example/v1/chat/completions", key="Bearer fixture-a", **kw):
+        return http_transport.fetch_bytes("POST", url, {"Authorization": key}, b"{}",
+                                          reuse_https=True, **kw)
+
+    def test_reuses_only_same_origin_and_sends_current_credentials(self):
+        self.assertEqual(self.post(), b"ok")
+        self.assertEqual(self.post(key="Bearer fixture-b"), b"ok")
+        self.assertEqual(self.post("https://a.example:444/v1/chat/completions"), b"ok")
+        self.assertEqual(self.post("https://b.example/v1/chat/completions"), b"ok")
+        self.assertEqual(len(self.connections), 3)
+        self.assertEqual(self.calls[0][0], self.calls[1][0])
+        self.assertEqual(self.calls[1][3], "Bearer fixture-b")
+
+    def test_redirect_or_oversized_body_never_leaves_connection_reusable(self):
+        self.post()
+        self.responses.append((302, b"redirect", False))
+        with self.assertRaises(http_transport.HttpFailure) as caught:
+            self.post()
+        self.assertEqual(caught.exception.status, 302)
+        self.assertEqual(len(self.calls), 2)
+        self.connections[0].close.assert_called_once()
+        self.responses.append((200, b"too large", False))
+        with self.assertRaises(http_transport.HttpFailure):
+            self.post(max_bytes=4)
+        self.assertFalse(self.pool)
+        self.assertEqual(len(self.connections), 2)
+
+    def test_proxy_keeps_existing_transport(self):
+        with patch("src.http_transport.urllib.request.getproxies",
+                   return_value={"https": "http://proxied.example:8080"}), \
+             patch("src.http_transport.urllib.request.proxy_bypass", return_value=False), \
+             patch("src.http_transport._OPENER") as opener:
+            opener.open.return_value.__enter__.return_value = self.response()
+            self.assertEqual(self.post(), b"ok")
+        self.assertFalse(self.connections)
 
 
 if __name__ == "__main__":

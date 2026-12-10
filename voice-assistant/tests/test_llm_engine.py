@@ -504,3 +504,23 @@ class SystemPromptStyleTests(unittest.TestCase):
         for acronym in ("TC", "ABS", "DRS"):
             self.assertIn(acronym, prompt)
 
+
+
+class BackgroundRadioTests(unittest.TestCase):
+    def test_greet_uses_same_single_flight_gate_and_separate_budget(self):
+        client = LlmClient("https://api.deepseek.com/v1", "k", "deepseek-chat")
+        client.last_latency_ms = 19
+        with patch("src.llm_engine._post_json", return_value=chat_reply("小小领航员已就位，比赛加油。")) as post:
+            with client._gate:
+                self.assertIsNone(client.greet_ready("race", "test circuit"))
+            post.assert_not_called()
+            self.assertIsNotNone(client.greet_ready("race", "test circuit"))
+        self.assertEqual(post.call_args.args[1]["max_tokens"], 40)
+        self.assertEqual(post.call_args.args[3], 3.0)
+        self.assertEqual(client.last_latency_ms, 19)
+
+    def test_cancelled_background_does_not_send(self):
+        client = LlmClient("https://api.deepseek.com/v1", "k", "deepseek-chat")
+        with patch("src.llm_engine._post_json") as post:
+            self.assertIsNone(client.race_radio("halfway", {"now": {}}, cancelled=lambda: True))
+        post.assert_not_called()

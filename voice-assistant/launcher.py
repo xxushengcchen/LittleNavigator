@@ -61,6 +61,7 @@ def _fatal(exc: BaseException) -> None:
 
 def _tts_smoke_test() -> int:
     from src import config
+    from src.player import Player
     from src.tts_engine import TtsEngine
 
     try:
@@ -69,12 +70,18 @@ def _tts_smoke_test() -> int:
                         _models_dir=str(config.resolve(cfg, cfg["asr"]["models_dir"])))
         tts = TtsEngine("local", settings)
         chunks = list(tts.synth_stream("注意，三号弯黄旗，前方慢车。"))
+        player = Player(enabled=False)
+        if player.radio_cue is None:
+            raise RuntimeError("未找到冻结包提示音")
+        cue, cue_rate = player.radio_cue
+        if cue_rate != 24000 or cue.shape != (12000,) or not cue.any():
+            raise RuntimeError("提示音必须为有效的 24 kHz 500 ms 单声道音频")
         if len(chunks) < 2 or any(rate != 24000 or not samples.size for samples, rate in chunks):
             raise RuntimeError("ZipVoice 未产生有效的 24 kHz 流式分块")
     except Exception:
         traceback.print_exc()
         return 1
-    print(f"TTS_SMOKE_OK chunks={len(chunks)}")
+    print(f"TTS_SMOKE_OK chunks={len(chunks)} cue_rate={cue_rate} cue_frames={len(cue)}")
     return 0
 
 

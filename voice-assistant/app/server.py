@@ -233,7 +233,8 @@ class Service:
             self._maybe_ai(rec, text, source="voice")
 
         self.listener = PttListener(self.asr, self.cfg, on_result,
-                                    is_busy=lambda: self.asst.busy or self.asst.player.streaming,
+                                    is_busy=self.asst.ptt_output_busy,
+                                    on_press=self.asst.begin_user_radio,
                                     out=self.log)
         self.listener.start()
         self.listener_err = None
@@ -583,9 +584,10 @@ class Service:
         with self.lock:
             tr = self.asst.explain(text)
             if play:
-                rec = self.asst.ask(text)
-                self.last_ask = rec
-                rec = self._maybe_ai(rec, text, source="keyboard")
+                with self.asst.user_radio():
+                    rec = self.asst.ask(text)
+                    self.last_ask = rec
+                    rec = self._maybe_ai(rec, text, source="keyboard")
                 tr["playback"] = rec
                 if rec.get("kind") == "operation":
                     tr.update({
@@ -705,6 +707,15 @@ class Service:
         if verdict == "ok":
             record = (self.asst.learn_candidate(entry_id) or {})
             kind = store.add_from_review(record)
+            if (kind == "rejected" and record.get("dynamic") is True
+                    and record.get("template") is None):
+                extract = getattr(self.asst, "extract_review_template", None)
+                if not callable(extract):
+                    return {"ok": False, "error": "这条回答缺少可复用模板"}
+                template, error = extract(record)
+                if template is None:
+                    return {"ok": False, "stored_as": "rejected", "error": error}
+                kind = store.add_from_review({**record, "template": template})
             # 审计复审：add_from_review 返回 rejected 时条目并没有入库，
             # 旧代码照样回 ok:true，又是一次「假成功」。
             if kind == "rejected":
