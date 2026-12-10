@@ -1,12 +1,14 @@
 """下载并校验本地离线 ZipVoice-Distill (sherpa-onnx) 语音合成模型。
 
-默认拉取官方开源发布包：
-  1. sherpa-onnx-zipvoice-distill-int8-zh-en-emilia.tar.bz2
-     （含 encoder.int8.onnx、decoder.int8.onnx、tokens.txt、lexicon.txt、espeak-ng-data/）
-  2. vocos_24khz.onnx（24 kHz 神经声码器）
+默认拉取本分支定制的 CC0 桃园女声赛车领航员模型（ZipVoice-Distill INT8）：
+  1. 官方基础运行时依赖（lexicon.txt、espeak-ng-data/、vocos_24khz.onnx、lexicon-en-us.txt）
+  2. CC0 桃园女声微调蒸馏权重与参考音（taoyuan_zipvoice_distill_onnx_v750.zip）
 
 用法：
   python -m tools.download_tts_model
+  python -m tools.download_tts_model --use-short-prompt
+  python -m tools.download_tts_model --voice base
+  python -m tools.download_tts_model --from-zip path/to/taoyuan_zipvoice_distill_onnx_v750.zip
   python -m tools.download_tts_model --check
   python -m tools.download_tts_model --dest path/to/models/tts
   python -m tools.download_tts_model --mirror https://ghfast.top/
@@ -21,6 +23,7 @@ import tarfile
 import urllib.error
 import urllib.request
 import wave
+import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -37,6 +40,10 @@ VOCODER_URL = (
 EN_LEXICON_URL = (
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
     "tts-models/lexicon-en-us.txt"
+)
+TAOYUAN_CC0_URL = (
+    "https://github.com/xxushengcchen/LittleNavigator/releases/download/"
+    "tts-taoyuan-cc0-v1/taoyuan_zipvoice_distill_onnx_v750.zip"
 )
 
 # 赛车专有英文音标词典（仅补充 lexicon-en-us.txt 缺失或赛事专用读法的词条，绝不覆盖 en-us 原生已准确的品牌/地名）
@@ -213,6 +220,51 @@ def _safe_extract_tar_bz2(archive: pathlib.Path, dest_dir: pathlib.Path) -> list
     return extracted
 
 
+def _safe_extract_zip(archive: pathlib.Path, dest_dir: pathlib.Path) -> list[str]:
+    """安全解压 zip（拒绝路径穿越与绝对路径），若全部成员共享单一顶层目录则自动剥离。"""
+    dest_resolved = dest_dir.resolve()
+    extracted: list[str] = []
+    with zipfile.ZipFile(archive, "r") as zf:
+        valid_infos = []
+        for info in zf.infolist():
+            if not info.filename or info.filename.startswith("/"):
+                continue
+            parts = pathlib.PurePosixPath(info.filename).parts
+            if not parts or parts[0] == "__MACOSX" or any(p in ("..", "") for p in parts):
+                continue
+            valid_infos.append((info, parts))
+        top_names = {parts[0] for _, parts in valid_infos}
+        has_root_file = any(len(parts) == 1 and not info.is_dir() for info, parts in valid_infos)
+        strip_top = (len(top_names) == 1) and not has_root_file
+        for info, parts in valid_infos:
+            rel_parts = parts[1:] if strip_top else parts
+            if not rel_parts:
+                continue
+            target = (dest_dir / pathlib.Path(*rel_parts)).resolve()
+            if dest_resolved not in target.parents and target != dest_resolved:
+                continue
+            if info.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(info, "r") as src, target.open("wb") as out:
+                    shutil.copyfileobj(src, out, length=256 * 1024)
+                extracted.append(str(pathlib.Path(*rel_parts)))
+    return extracted
+
+
+def _activate_short_prompt(dest_dir: pathlib.Path) -> bool:
+    """将 3 秒精简参考音 prompt_short.{wav,txt} 设为当前 prompt.{wav,txt}。"""
+    spw = dest_dir / "prompt_short.wav"
+    spt = dest_dir / "prompt_short.txt"
+    if not (spw.is_file() and spt.is_file()):
+        return False
+    shutil.copy2(spw, dest_dir / "prompt.wav")
+    shutil.copy2(spt, dest_dir / "prompt.txt")
+    print("[配置] 已切换为 3.0s 短参考音（prompt_short.wav -> prompt.wav）以降低推理延迟", flush=True)
+    return True
+
+
 def _has_core_weights(dest_dir: pathlib.Path) -> bool:
     return (
         all((dest_dir / name).is_file() for name in _CORE_FILES)
@@ -321,9 +373,25 @@ def main(argv: list[str] | None = None) -> int:
         default="",
         help="可选 GitHub 下载加速前缀（例如 https://ghfast.top/）",
     )
+    parser.add_argument(
+        "--voice",
+        choices=("taoyuan-cc0", "base"),
+        default="taoyuan-cc0",
+        help="音色模型包：taoyuan-cc0（默认，CC0 桃园女声微调蒸馏版）或 base（官方 Emilia 底座）",
+    )
+    parser.add_argument(
+        "--from-zip",
+        default="",
+        help="可选：从本地离线 zip 包直接覆盖安装音色权重（跳过远程下载）",
+    )
+    parser.add_argument(
+        "--use-short-prompt",
+        action="store_true",
+        help="若模型包内含 3.0s 短参考音（prompt_short.wav），自动设为默认 prompt.wav 以加速推理",
+    )
     parser.add_argument("--force", action="store_true", help="即使文件已存在也强制重新下载")
     parser.add_argument("--check", action="store_true", help="仅检查模型完整性，不下载")
-    parser.add_argument("--keep-archive", action="store_true", help="保留原始 tar.bz2 压缩包")
+    parser.add_argument("--keep-archive", action="store_true", help="保留原始压缩包")
     parser.add_argument("--no-default-prompt", action="store_true", help="不自动初始化默认参考音色")
     args = parser.parse_args(argv)
 
@@ -346,17 +414,51 @@ def main(argv: list[str] | None = None) -> int:
         archive = dest_dir / "sherpa-onnx-zipvoice-distill-int8-zh-en-emilia.tar.bz2"
         url = _apply_mirror(ZIPVOICE_URL, args.mirror)
         try:
-            _download_file(url, archive, "ZipVoice-Distill int8 (zh-en-emilia)")
+            _download_file(url, archive, "ZipVoice-Distill int8 基础运行时 (zh-en-emilia)")
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            print(f"[失败] 下载 ZipVoice 模型失败：{exc}", file=sys.stderr)
+            print(f"[失败] 下载 ZipVoice 基础包失败：{exc}", file=sys.stderr)
             return 2
-        print(f"[解压] 正在解压到 {dest_dir} ...", flush=True)
+        print(f"[解压] 正在解压基础运行时到 {dest_dir} ...", flush=True)
         files = _safe_extract_tar_bz2(archive, dest_dir)
         print(f"[完成] 解压了 {len(files)} 个文件", flush=True)
         if not args.keep_archive:
             archive.unlink(missing_ok=True)
     else:
-        print(f"[跳过] ZipVoice 核心权重已存在于 {dest_dir}", flush=True)
+        print(f"[跳过] ZipVoice 基础运行时已存在于 {dest_dir}", flush=True)
+
+    # 覆盖安装 CC0 桃园女声微调蒸馏包（支持本地 --from-zip 或从 GitHub Release 拉取）
+    voice_marker = dest_dir / ".voice_pack"
+    cur_voice = voice_marker.read_text(encoding="utf-8").strip() if voice_marker.is_file() else ""
+    if args.from_zip:
+        local_zip = pathlib.Path(args.from_zip).expanduser().resolve()
+        if not local_zip.is_file():
+            print(f"[失败] 指定的本地 zip 不存在：{local_zip}", file=sys.stderr)
+            return 2
+        print(f"[安装] 正在从本地离线包覆盖安装：{local_zip} ...", flush=True)
+        vfiles = _safe_extract_zip(local_zip, dest_dir)
+        voice_marker.write_text(f"{args.voice}\n", encoding="utf-8")
+        print(f"[完成] 已覆盖写入 {len(vfiles)} 个音色模型文件", flush=True)
+    elif args.voice == "taoyuan-cc0":
+        need_taoyuan = args.force or cur_voice != "taoyuan-cc0"
+        if need_taoyuan:
+            vzip = dest_dir / "taoyuan_zipvoice_distill_onnx_v750.zip"
+            url = _apply_mirror(TAOYUAN_CC0_URL, args.mirror)
+            try:
+                _download_file(url, vzip, "CC0 桃园女声微调蒸馏模型 (taoyuan-cc0 v750)")
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                print(f"[失败] 下载 CC0 桃园女声模型包失败：{exc}", file=sys.stderr)
+                return 2
+            print(f"[解压] 正在覆盖写入 CC0 桃园女声权重到 {dest_dir} ...", flush=True)
+            vfiles = _safe_extract_zip(vzip, dest_dir)
+            voice_marker.write_text("taoyuan-cc0\n", encoding="utf-8")
+            print(f"[完成] 已覆盖写入 {len(vfiles)} 个文件", flush=True)
+            if not args.keep_archive:
+                vzip.unlink(missing_ok=True)
+        else:
+            print(f"[跳过] CC0 桃园女声权重已安装于 {dest_dir}", flush=True)
+
+    if args.use_short_prompt:
+        _activate_short_prompt(dest_dir)
 
     vocoder_path = dest_dir / "vocos_24khz.onnx"
     if args.force or not vocoder_path.is_file():
