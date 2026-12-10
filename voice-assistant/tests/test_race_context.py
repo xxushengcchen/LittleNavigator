@@ -1,8 +1,81 @@
 import unittest
+from dataclasses import dataclass
 from src.race_context import build, estimate_tokens, trim, ALLOWED_FIELDS
 from src.query_class import QueryKind
 from src.telemetry import Snapshot
-from tests.test_router_sector import FakeSegments, default_model
+
+
+@dataclass
+class FakeLap:
+    lap: int
+    sectors: tuple
+    lap_time: float | None = None
+    valid: bool = True
+    in_pit: bool = False
+
+
+class FakeSegments:
+    def __init__(self, num_sectors=4, player=None, ahead=None, behind=None, targets=None):
+        self.num_sectors = num_sectors
+        self.player = list(player or [])
+        self.ahead = list(ahead or [])
+        self.behind = list(behind or [])
+        self._targets = targets
+        self._car_idx = {"ahead": 2, "behind": 4}
+
+    def update(self, snapshot):
+        return None
+
+    def reset(self):
+        return None
+
+    def sectors_for(self, lap):
+        return None
+
+    def player_recent(self, n=3):
+        return list(reversed(self.player[-n:]))
+
+    def car_recent(self, car_idx, n=3):
+        for role, laps in (("ahead", self.ahead), ("behind", self.behind)):
+            if self._car_idx[role] == car_idx:
+                return list(reversed(laps[-n:]))
+        return []
+
+    def _medians(self, laps):
+        out = []
+        for i in range(self.num_sectors):
+            values = sorted(lap.sectors[i] for lap in laps
+                            if i < len(lap.sectors) and lap.sectors[i] is not None)
+            out.append(round(values[len(values) // 2], 2) if values else None)
+        return tuple(out)
+
+    def sector_medians(self, car_idx, n=3):
+        if car_idx is None:
+            return self._medians(self.player[-n:])
+        return self._medians(self.car_recent(car_idx, n))
+
+    def compare(self, target_idx, n=3):
+        mine = self.sector_medians(None, n)
+        other = self.sector_medians(target_idx, n)
+        return tuple(None if a is None or b is None else round(b - a, 2)
+                     for a, b in zip(mine, other))
+
+    def target_for(self, role):
+        if self._targets is not None:
+            return self._targets.get(role)
+        return self._car_idx.get(role)
+
+
+def default_model(**kw):
+    player = [
+        FakeLap(11, (25.2, 24.7, 29.9, 21.9), 101.8),
+        FakeLap(12, (25.4, 24.9, 30.0, 22.2), 102.5),
+    ]
+    ahead = [FakeLap(12, (25.0, 24.7, 30.4, 21.9), 102.0)]
+    behind = [FakeLap(11, (26.0, 25.4, 30.9, 22.6), 104.9)]
+    args = {"player": player, "ahead": ahead, "behind": behind}
+    args.update(kw)
+    return FakeSegments(**args)
 
 
 def snap(**kw):

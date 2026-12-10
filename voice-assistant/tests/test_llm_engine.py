@@ -491,3 +491,51 @@ class JudgeIntentErrorTests(unittest.TestCase):
         self.assertTrue(client._gate.acquire(timeout=0))
         client._gate.release()
 
+
+class SystemPromptStyleTests(unittest.TestCase):
+    def test_prefers_concise_chinese_and_keeps_racing_acronyms(self):
+        from src.llm_engine import system_prompt
+
+        prompt = system_prompt()
+        self.assertIn("15 到 30 字", prompt)
+        self.assertIn("60 字", prompt)
+        self.assertIn("自然中文赛车口语", prompt)
+        self.assertIn("严禁中英叠词重复", prompt)
+        for acronym in ("TC", "ABS", "DRS"):
+            self.assertIn(acronym, prompt)
+
+
+
+class BackgroundRadioTests(unittest.TestCase):
+    def test_greet_uses_same_single_flight_gate_and_separate_budget(self):
+        client = LlmClient("https://api.deepseek.com/v1", "k", "deepseek-chat")
+        client.last_latency_ms = 19
+        with patch("src.llm_engine._post_json", return_value=chat_reply("小小领航员已就位，比赛加油。")) as post:
+            with client._gate:
+                self.assertIsNone(client.greet_ready("race", "test circuit"))
+            post.assert_not_called()
+            self.assertIsNotNone(client.greet_ready("race", "test circuit"))
+        self.assertEqual(post.call_args.args[1]["max_tokens"], 40)
+        self.assertEqual(post.call_args.args[3], 3.0)
+        self.assertEqual(client.last_latency_ms, 19)
+
+    def test_cancelled_background_does_not_send(self):
+        client = LlmClient("https://api.deepseek.com/v1", "k", "deepseek-chat")
+        with patch("src.llm_engine._post_json") as post:
+            self.assertIsNone(client.race_radio("halfway", {"now": {}}, cancelled=lambda: True))
+        post.assert_not_called()
+
+
+def test_extract_template_accepts_json_fences_but_still_rejects_invalid_rules():
+    payload = {"params": ["fuel_level"], "rules": [{"when": "true", "say": "油量{fuel_level}升"}]}
+    fence = chr(96) * 3
+    client = LlmClient("https://api.deepseek.com/v1", "k", "deepseek-chat")
+    raw = json.dumps(payload, ensure_ascii=False)
+    for reply in (raw, f"{fence}json\n{raw}\n{fence}", f" {fence}JSON\r\n{raw}\r\n{fence} "):
+        with patch.object(client, "_background_text", return_value=reply):
+            assert client.extract_template("还有多少油？", "还有十升。", {}) == payload
+    invalid = json.dumps({"params": ["made_up"], "rules": payload["rules"]})
+    for reply in (f"{fence}json\n{invalid}\n{fence}",
+                  f"{fence}json\n{raw}\n{fence}\nExplanation"):
+        with patch.object(client, "_background_text", return_value=reply):
+            assert client.extract_template("还有多少油？", "还有十升。", {}) is None

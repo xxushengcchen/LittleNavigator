@@ -1,9 +1,9 @@
 {
   "name": "little-navigator-ui-qa",
-  "version": "1.6.6",
+  "version": "1.9.0",
   "private": true,
   "description": "Development-only browser regression checks; the desktop app has no Node runtime dependency.",
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "MIT",
   "scripts": {
     "test:ui": "node voice-assistant/tools/test_ui.cjs",
     "assets:readme": "node assets/readme/build_logos.cjs"

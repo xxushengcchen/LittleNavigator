@@ -195,13 +195,15 @@ class PttListener:
     def __init__(self, asr, cfg: dict, on_result: Callable[[str, dict], None],
                  is_busy: Callable[[], bool] | None = None, out=sys.stdout,
                  analysis_vk: int | None = None,
-                 on_analysis_result: Callable[[str, dict], None] | None = None):
+                 on_analysis_result: Callable[[str, dict], None] | None = None,
+                 on_press: Callable | None = None):
         """`analysis_vk` 是 AI 分析键：按它录音的提问会标成 source=analysis，
         由上层决定走模型而不是规则层。None 表示未绑定（默认）。"""
         ptt = cfg.get("ptt", {})
         self.asr = asr
         self.on_result = on_result
         self.is_busy = is_busy or (lambda: False)
+        self.on_press = on_press
         self.out = out
         self.vk = resolve_vk(ptt.get("vk", 0xA3))
         # 分析键必须与 PTT 不同：同一个键绑两用会让每次提问都变成分析请求
@@ -265,16 +267,21 @@ class PttListener:
         gen = self._work_gen
         self._stop.clear()
         # 上一次 stop 之后可能残留音频，重新开始监听时直接丢掉。
-        while True:
-            try:
-                self._work_q.get_nowait()
-            except queue.Empty:
-                break
+        self._release_pending()
         self._worker = threading.Thread(target=self._work_loop, args=(gen,),
                                         name="ptt-process", daemon=True)
         self._worker.start()
         self._thread = threading.Thread(target=self._loop, name="ptt-listener", daemon=True)
         self._thread.start()
+
+    def _release_pending(self):
+        while True:
+            try:
+                item = self._work_q.get_nowait()
+            except queue.Empty:
+                return
+            if item is not None and len(item) == 3 and item[2] is not None:
+                item[2]()
 
     @property
     def running(self):
@@ -288,6 +295,7 @@ class PttListener:
             self._thread.join(timeout=2.0)
         # 让工作线程退出（若正阻塞在外部回调里，join 会超时后自然放弃，
         # 仍由 daemon 属性保证不挡进程退出）。
+        self._release_pending()
         self._work_q.put(None)
         if self._worker and self._worker is not threading.current_thread():
             self._worker.join(timeout=2.0)
@@ -323,7 +331,9 @@ class PttListener:
         """界面测试直接录音，不向游戏注入系统按键。"""
         if not self._capture_lock.acquire(blocking=False):
             return {"error": "PTT 正忙"}
+        release = None
         try:
+            release = self.on_press() if self.on_press else None
             if self.is_busy() or self._stop.is_set():
                 return {"error": "当前正在播报或监听已停止"}
             # 审计 R09：界面测试录的是普通提问，不能继承上一条分析键留下的
@@ -336,6 +346,8 @@ class PttListener:
                 self._process(audio, "ptt")
             return {"running": self.running, "simulated_seconds": seconds}
         finally:
+            if release is not None:
+                release()
             self.state = "idle"
             self._capture_lock.release()
 
@@ -376,10 +388,10 @@ class PttListener:
             item = self._work_q.get()
             if item is None:
                 return
-            if gen != getattr(self, "_work_gen", 0):
-                return
-            audio, source = item
+            audio, source, *releases = item
             try:
+                if gen != getattr(self, "_work_gen", 0):
+                    return
                 self._process(audio, source)
             except Exception as exc:  # noqa: BLE001
                 if gen != getattr(self, "_work_gen", 0):
@@ -388,6 +400,8 @@ class PttListener:
                 print(f"✗ PTT 处理失败：{exc}", file=self.out)
                 self.stats["errors"] += 1
             finally:
+                if releases and releases[0] is not None:
+                    releases[0]()
                 if gen == getattr(self, "_work_gen", 0):
                     self.state = "idle"
 
@@ -427,14 +441,20 @@ class PttListener:
             else:
                 time.sleep(self.poll_s)
                 continue
-            # 按下
+            # 必须先抢占主动播报，再判断用户自己的音频是否在播。
+            on_press = getattr(self, "on_press", None)
+            release = on_press() if on_press else None
             if self.is_busy():
+                if release is not None:
+                    release()
                 self.stats["ignored_busy"] += 1
                 # 等键松开，避免连发
                 while pressed() and not self._stop.is_set():
                     time.sleep(self.poll_s)
                 continue
             if not self._capture_lock.acquire(blocking=False):
+                if release is not None:
+                    release()
                 self._stop.wait(self.poll_s)
                 continue
             self.pending_source = source
@@ -442,10 +462,12 @@ class PttListener:
             try:
                 audio = self._record_while(lambda: not pressed())
                 # 审计 R01：只投递，不在轮询线程里跑识别+回调。
-                self._work_q.put((audio, source))
-                # 审计复审：idle 只在 worker 的 finally 里设，录音结束到处理完
-                # 之间会一直显示“录音中”。投递后立刻转 thinking 更贴近实际。
-                self.state = "thinking"
+                if not self._stop.is_set():
+                    self.state = "thinking"
+                    self._work_q.put((audio, source, release))
+                    release = None
+                else:
+                    self.state = "idle"
             except Exception as exc:  # noqa: BLE001
                 self.error = str(exc)
                 print(f"✗ PTT 处理失败：{exc}", file=self.out)
@@ -454,6 +476,8 @@ class PttListener:
                 # state 会永远停在 recording。这里必须自己复位。
                 self.state = "idle"
             finally:
+                if release is not None:
+                    release()
                 self._capture_lock.release()
             # 超时或失败后必须等到松键；一次按住只产生一条录音。
             while not self._stop.is_set() and pressed():

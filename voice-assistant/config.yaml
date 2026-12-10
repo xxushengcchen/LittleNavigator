@@ -1,103 +1,46 @@
 # ============================================================================
-#  iRacing 语音问答助手 · 配置文件
+#  iRacing 小小领航员 · 配置文件
 # ----------------------------------------------------------------------------
-#  方案：PTT 提问 → 本地识别 → 意图路由 → 直接播放语音包里对应 msgId 的音频
-#  （早期那份 answers_library.yaml 片段拼装体系已废弃，不要参考）
+#  架构：PTT 提问 → SenseVoice 本地识别 → AI 比赛工程师（实时遥测 + 事实校验）
+#       / 确定性本地进站控制 → 本地离线 ZipVoice TTS（或云端 TTS）合成播报
 # ============================================================================
 
-version: 2
-
-# ---------------------------------------------------------------------------
-#  语音包 —— 回答素材的唯一来源
-# ---------------------------------------------------------------------------
-voice_pack:
-  # 主包（发行版为 16 kHz / 16-bit；24 kHz 母带见 DEVELOPMENT.md）。
-  # 开发时指向 build/pack（v2.0.0 工作副本）；游戏里装好 v2.0.0 之后
-  # 改成 "D:/iRacing/sound/spcc/Mandarin-CNTW-Xusheng_Chen" 即可。
-  dir: "../build/pack/Mandarin-CNTW-Xusheng_Chen"
-  # 助手专用补充素材（「还剩」「圈」这类拼装连接件，用同一音色合成）
-  extra_dir: "../build/assistant-extra"
-  telemetry_dir: "../build/assistant-telemetry"
-  # 同一 msgId 有多条变体时，冷却期内的变体不再抽中
-  # 冷却长度 = min(变体数 - 2, cooldown)
-  cooldown: 4
-  # 冷却状态落盘位置 —— 跨场次保持连续，重启不会重置
-  state_file: "./state/cooldown.json"
+version: 3
 
 # ---------------------------------------------------------------------------
 #  遥测
 # ---------------------------------------------------------------------------
 telemetry:
-  provider: irsdk          # irsdk | sim（sim 用内置假数据，方便无游戏时调逻辑）
+  provider: irsdk          # irsdk | sim（sim 用内置模拟数据，方便无游戏时自测）
   poll_hz: 60
-  # 正赛发车前 CPU 本来就满载，采集线程别抢资源
   thread_priority: below_normal
   ring_buffer:
     keep_laps: 20          # 保留最近多少圈的样本，用于算派生量
-  # 走势窗口：用最近多少秒的数据判断「追近 / 拉开」
   trend_window_s: 6.0
 
 # ---------------------------------------------------------------------------
-#  语音输入（里程碑 3）
+#  语音输入（本地离线 ASR）
 # ---------------------------------------------------------------------------
 asr:
-  # 本地识别模型，候选见 tools/asr_models.py。
-  # 2026-10-12 对比测试（378 条测试音频 × 3 档噪声）：
-  #   sense-voice    正例命中 ~99%，松键出字 25ms，RTF 0.016，载入 0.6s  ← 采用
-  #   zipformer-ctc  正例命中 ~99%，松键出字 34ms，RTF 0.021，载入 1.9s
-  #   streaming-zip  正例命中 ~82%，有 11% 空转写，淘汰
   model: sense-voice
   models_dir: "../models"
   num_threads: 4
 
 ptt:
-  # 对讲键：右 Ctrl。也可以写 "RCONTROL" / "MOUSE5"（鼠标侧键）等，见 src/listener.py
-  vk: 0xA3
+  vk: 0xA3                 # 右 Ctrl；也可填 "RCONTROL" / "MOUSE5" 等
   poll_ms: 10
-  min_hold_ms: 250          # 短于这个时长当误触
+  min_hold_ms: 250         # 短于这个时长当误触丢弃
   max_hold_s: 8.0
-  input_device: null        # null = 系统默认麦克风；用 --list-devices 查序号
+  input_device: null       # null = 系统默认麦克风
 
 # ---------------------------------------------------------------------------
-#  意图层
-# ---------------------------------------------------------------------------
-intent:
-  l1_keyword:
-    # 短语库（受限模糊匹配）是主路径；L1 关键词只兜底。
-    # 想彻底「绝不猜」就关掉它：关掉后对不上短语库一律拒绝。
-    enabled: true
-    note: "键盘输入：短语库命中优先，L1 兜底。语音输入见下面的 voice_strict"
-  # 语音输入严格模式：只认短语库，L1 完全不参与（绝不猜）。
-  # 实测 14 条越界句里 L1 兜底会漏收 1 条，开车场景不值得冒这个险。
-  voice_strict: true
-  l2_embedding:
-    enabled: false         # 先不做：依赖太重（需要 torch），且与正赛抢 CPU
-    model: "paraphrase-multilingual-MiniLM-L12-v2"
-    threshold: 0.55
-  l3_llm:
-    enabled: false         # 先纯本地跑，靠未命中日志决定要不要接
-    provider: volc_ark
-    base_url: "https://ark.cn-beijing.volces.com/api/v3"
-    api_key: ""
-    model: "doubao-seed-1-6-flash-250828"
-    temperature: 0
-    max_tokens: 24
-    timeout_s: 1.5
-  miss_log:
-    enabled: true
-    path: "./logs/intent_miss.jsonl"
-
-# ---------------------------------------------------------------------------
-#  播放
+#  音频播放与防回环
 # ---------------------------------------------------------------------------
 playback:
-  enabled: true            # false = 只打印不发声，方便无音频设备时调逻辑
-  device: null             # null = 系统默认输出；也可填设备序号/名称（--list-devices 查）
+  enabled: true            # false = 只出文字不发声
+  device: null             # null = 系统默认输出设备
   volume: 1.0
 
-# ---------------------------------------------------------------------------
-#  防音频回环 —— 最危险的坑：播出的声音被麦克风收回去会形成「自己问自己答」
-# ---------------------------------------------------------------------------
 audio_guard:
   ptt_only: true                 # 只在按住 PTT 期间收音
   mute_mic_while_playing: true   # 播报期间静麦
@@ -108,102 +51,41 @@ audio_guard:
 logging:
   level: info
   dir: "./logs"
-  # 每次问答都记录：问法 / 命中意图 / 命中路径 / msgId / 变体 / 延迟
   qa_log: "./logs/qa.jsonl"
+  miss_log: "./logs/intent_miss.jsonl"
+
+# 就位问候及赛中主动提醒。关闭后仍可用 PTT 问答。
+proactive_radio:
+  enabled: true
 
 # ---------------------------------------------------------------------------
-#  语音改车（可选，默认关闭）
+#  语音进站控制（可选，默认关闭；纯本地确定性词表，不经过大模型）
 # ---------------------------------------------------------------------------
-#  打开后，语音说「换胎」「加二十升油」「快修」会**真的改游戏里的进站设置**
-#  （通过 iRacing 广播消息操作进站服务勾选）。
-#
-#  ⚠ 打开前请想清楚：语音识别会听错。说「换左前胎」被识别成「换右前胎」，
-#    就会换错轮胎。所有指令都只走确定性词表、不经过大模型，并且发送后会
-#    回读 PitSvFlags 确认真的生效，但仍然建议先在练习赛里试熟。
-#
-#  能做的（已核对 iRacing SDK 定义）：
-#      换胎（左前/右前/左后/右后，或四条全换）
-#      加油（可说升数，不说就用现有量）
-#      快修 / 清洁挡风（撕膜）/ 清空进站设置
-#  做不到的：
-#      轮胎配方（软/硬/中性）—— 广播消息里没有这个操作，只能在黑框里选
-#      刹车平衡、TC/ABS、雨刷、方向盘 —— 车内设置，广播 API 管不到
 car_control:
   enabled: false
-  # 发送后回读 PitSvFlags 确认游戏真的受理了。
-  # 关掉会快一点，但就分不清「发了」和「生效了」。
-  verify: true
+  verify: true             # 发送后回读 PitSvFlags 确认游戏已生效
 
 # ---------------------------------------------------------------------------
-#  AI 比赛工程师（可选，默认关闭）
+#  AI 比赛工程师与语音合成（默认关闭 AI，启用前请在界面填写接口与密钥）
 # ---------------------------------------------------------------------------
-#  规则层仍然是主力：它能答的问题永远走录音，毫秒级、零成本、离线可用。
-#  这里配的是「规则答不上时」的补充能力，需要用户自己接一个大模型。
-#
-#  接入方式：填 base_url / model，按 OpenAI Chat Completions 协议调用。
-#  常见服务：
-#      DeepSeek    https://api.deepseek.com          deepseek-chat
-#      火山方舟     https://ark.cn-beijing.volces.com/api/v3   填你的接入点 ID
-#      月之暗面     https://api.moonshot.cn/v1        moonshot-v1-8k
-#      本地 Ollama  http://127.0.0.1:11434/v1         qwen2.5:7b
-#
-#  api_key 不要写在这里——这个文件会随安装包分发。
-#  密钥写到同目录的 config.local.yaml，或设环境变量
-#  LITTLE_NAVIGATOR_AI_KEY（优先级最高）。
-#
-#  下面的数值是**硬上限**，可以调小，调大无效（代码会钳制并留日志）：
-#      timeout_s <= 3.0   tts.timeout_s <= 2.5
-#      max_tokens <= 300   max_answer_chars <= 60
+#  api_key 不要写在这里——本文件随安装包分发。
+#  密钥仅在当前进程中生效。可在界面输入，或用 LITTLE_NAVIGATOR_AI_KEY / LITTLE_NAVIGATOR_TTS_KEY。
+#  硬上限：timeout_s <= 3.0，tts.timeout_s <= 2.5，max_tokens <= 300，max_answer_chars <= 60。
 ai:
   enabled: false
-  # 档位：whitelist 只对白名单意图与所有分析型问题接管（默认、最省）
-  #       analysis_key 按住专用键提问时才走 AI
-  #       full 规则答不上就交给模型（最智能、最慢、最贵）
-  #       all 全部交给模型：规则层答得上也走 AI，只有安全/操作两类留在本地
-  mode: "whitelist"
-  # 全局停止本地播报（v1.5.2）：仅 all 档生效。开启后规则答案、本地拒绝、
-  # 看屏幕提示、AI 失败回退都不出声，只把文字写进 Overlay 与历史；
-  # 改车确认与等待语音保留（那是操作反馈/等待提示，不是问答）。
-  global_stop_local: true
-  # 思考模式（v1.5.2）：off=关闭（默认，最快）；low=不关闭但用最低思考强度。
-  # 只对识别得出的服务商（DeepSeek / OpenAI）下发请求参数，其他服务商不加参数。
-  thinking_mode: "off"
-  provider: "custom"          # 仅用于界面预填
+  thinking_mode: "off"     # off=关闭思考（默认最快）| low=最低思考强度
+  provider: "custom"       # 仅用于界面预填
   base_url: ""
   model: ""
   timeout_s: 3.0
   max_tokens: 300
   max_answer_chars: 60
   rate_limit_per_min: 6
-  # 等待语音：真正请求模型前先播一句「稍等我一下」，避免干等无声。
-  # 素材来自 assistant-extra 包的 AST_ACK_01..20；缺失时自动跳过。
-  ack:
-    enabled: true
-  # 意图仲裁（v1.5.5）：本地短语分数低或两个意图分数接近时，
-  # 让模型只从候选意图里挑一个，再由本地规则回答遥测——模型不接触遥测数值。
-  # timeout_s 只判一次意图，必须远短于回答预算（范围 0.3–3.0 秒）；
-  # min_confidence 以下视为「没判出来」，退回本地处理（0–1）。
-  disambiguate:
-    enabled: true
-    timeout_s: 1.0
-    min_confidence: 0.6
-  # 分析键：默认不绑。首次启用 AI 时界面会引导采集一次，
-  # 避免与游戏内按键冲突。vk 是 Windows 虚拟键码。
-  analysis_key: null
-  whitelist_intents:
-    - query_laptime
-    - query_pit
-    - query_fuel
-    - query_gap
-    - query_opponent
-    - query_weather
-    - query_damage
-  # 语音合成（可选，默认关）。不配就只有文字，不影响使用。
-  #   adapter: off | doubao | openai
-  #   豆包额外需要 speaker（音色 ID），resource_id 默认 seed-tts-2.0
-  #   OpenAI 兼容需要 base_url + voice
+  # 语音合成：默认 local（本机 models/tts/ 下的 sherpa-onnx ZipVoice-Distill，免 API Key）
+  # 可选：local | doubao | openai | off
   tts:
-    adapter: "off"
+    adapter: "local"
+    local_voice: "naidou"     # naidou（原有） | naiwa（桃园女声训练版）
     base_url: ""
     model: ""
     voice: ""
@@ -212,22 +94,24 @@ ai:
     format: "wav"
     sample_rate: 16000
     timeout_s: 2.5
+    model_dir: ""
+    num_threads: 4
+    speed: 1.0
+    num_steps: 4
+    radio_fx: false
+    prompt_wav: ""
+    prompt_text: ""
 
 # ---------------------------------------------------------------------------
-#  Overlay 第二窗口（可选，默认关闭）
+#  游戏内 Overlay 第二窗口（可选，默认关闭）
 # ---------------------------------------------------------------------------
-#  置顶小窗实时显示「听到什么 / 思考中 / 答案 / 错误」，供比赛时瞟一眼。
-#  默认关闭：它会挡住游戏画面，只有用户主动打开才出现。
-#  toggle_key 是显示/隐藏快捷键；数值范围见 src/config.py 的 validate。
 overlay:
   enabled: false
-  opacity: 0.85              # 0.2–1.0
-  corner: "top-right"        # top-left | top-right | bottom-left | bottom-right
-  margin: 24                 # 与屏幕边缘距离（像素，0–400）
-  width: 720                 # 480–1200
-  height: 200                # 140–400
+  opacity: 0.85            # 0.2–1.0
+  corner: "top-right"      # top-left | top-right | bottom-left | bottom-right
+  margin: 24               # 0–400 像素
+  width: 720               # 480–1200
+  height: 200              # 140–400
   toggle_key: "Ctrl+Alt+O"
-  # 绝对坐标（v1.5.2）：null = 按 corner+margin 排；填整数则直接用该位置
-  # （布局模式拖动后会自动写回这里）。
-  x: null
+  x: null                  # null = 按 corner+margin 排；整数 = 绝对坐标
   y: null

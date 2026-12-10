@@ -28,8 +28,14 @@
 from __future__ import annotations
 
 from enum import Enum
+import re
 
 from .phrase_match import normalize
+
+
+def asks_lap_gap(q: str) -> bool:
+    """圈差不能由秒差替代，也不能交给模型从秒差猜算。"""
+    return bool(re.search(r'(?:差|落后|领先|相隔|套).{0,6}(?:几|多少|[0-9]+)圈|圈差|套圈', normalize(q)))
 
 
 class QueryKind(str, Enum):

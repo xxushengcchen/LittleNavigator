@@ -12,7 +12,6 @@ from __future__ import annotations
 import threading
 
 import collections
-
 import json
 import pathlib
 import re
@@ -105,57 +104,19 @@ class AiResult:
                 "evidence": self.evidence}
 
 
-def should_engage(kind: QueryKind, mode: str, rule_ok: bool,
+def should_engage(kind: QueryKind, mode: str = "all", rule_ok: bool = False,
                   intent: str | None = None,
                   whitelist: list[str] | None = None) -> bool:
-    """档位矩阵：这句话该不该交给模型。
+    """安全边界判定：这句话该不该交给模型。
 
-    SAFETY 与 OPERATION 任何档位都不放行，但原因不同：
-      · SAFETY   红线，能做但不做（不解释处罚、不聊比赛外的事）
-      · OPERATION 能力边界，软件根本做不到（纯只读，无写接口）
-    两者的**用户可见结果一样**（不调模型、给固定话术），
-    但话术不同——见 engine.ask() 按 kind 选 msgId。
-
-    | 分类      | full | analysis_key | whitelist | all |
-    |-----------|------|--------------|-----------|-----|
-    | SAFETY    |  否  |      否      |    否     | 否  |
-    | OPERATION |  否  |      否      |    否     | 否  |
-    | ANALYSIS  |  是  |      是      |    是     | 是  |
-    | KNOWN(ok) |  否  |      否      |    否     | 是  |
-    | KNOWN(x)  |  是  |      否      | 仅白名单  | 是  |
-    | UNKNOWN   |  是  |      否      |    否     | 是  |
-
-    analysis_key 档位下「按住分析键」是用户显式动作，此时 ANALYSIS 仍放行；
-    KNOWN/UNKNOWN 不放行——没听懂就照实说没听懂，比花 3 秒猜更好。
-
-    all 档是 v1.5.1 的「全部交给 AI」：规则层答得上也交给模型（引擎在
-    播放规则答案之前就转交，见 engine.ask），只把 SAFETY/OPERATION 两条
-    红线留在本地。KNOWN(ok) 也要放行——这正是「全量接管」与 full 的区别。
-
-    OPERATION 尤其不能放给模型：软件不执行只是没帮上忙，
-    模型给出「前翼调软两格」这种建议，在 200km/h 的弯里照做是要出事的。
+    本地预录语音包体系已移除，所有正常赛场问答统一交由 AI 工程师处理；
+    仅保留两条不可逾越的本地硬红线：
+      · SAFETY    红线，不解释处罚、不聊比赛外的事
+      · OPERATION 能力边界，车辆/进站操作走确定性本地控制，绝不经模型
     """
     if kind is QueryKind.SAFETY or kind is QueryKind.OPERATION:
         return False
-
-    # 全量接管档：除上面两条红线外一律交给模型，规则层答案只当兜底素材。
-    if mode == "all":
-        return True
-
-    if kind is QueryKind.ANALYSIS:
-        return True
-
-    if kind is QueryKind.KNOWN:
-        if rule_ok:
-            return False
-        if mode == "full":
-            return True
-        if mode == "whitelist":
-            return intent in (whitelist or [])
-        return False          # analysis_key
-
-    # UNKNOWN
-    return mode == "full"
+    return True
 
 
 class RateGate:
@@ -199,24 +160,22 @@ class AiPipeline:
 
     def __init__(self, cfg: dict, store: LearnStore | None = None, out=None,
                  player=None, snapshot_provider=None, on_live=None,
-                 on_cancel=None):
+                 on_cancel=None, tts: TtsEngine | None = None):
         import sys
 
         self.cfg = cfg
         self.out = out or sys.stdout
         ai = (cfg or {}).get("ai", {}) or {}
-        self.mode = ai.get("mode") or "whitelist"
-        self.whitelist = list(ai.get("whitelist_intents") or [])
+        self.mode = "all"
+        self.whitelist: list[str] = []
         self.max_answer_chars = const.clamp_int(
             ai.get("max_answer_chars", const.MAX_ANSWER_CHARS_HARD),
             const.MAX_ANSWER_CHARS_HARD, "ai.max_answer_chars")
         self.max_input_tokens = const.MAX_INPUT_TOKENS_HARD
-        self.rate_limit_per_min = ai.get("rate_limit_per_min",
-                                         6)
+        self.rate_limit_per_min = ai.get("rate_limit_per_min", 6)
         self.rate_gate = RateGate(self.rate_limit_per_min)
         self.breaker = AdaptiveBreaker()
         self.store = store
-        # 思考开关（v1.5.2）：配置层已校验 off/low；这里兜一层防坏值。
         self.thinking_mode = (ai.get("thinking_mode")
                               if ai.get("thinking_mode") in ("off", "low")
                               else "off")
@@ -230,14 +189,24 @@ class AiPipeline:
                 max_tokens=ai.get("max_tokens", const.MAX_OUTPUT_TOKENS_HARD),
                 thinking_mode=self.thinking_mode)
 
-        self.tts: TtsEngine | None = None
-        tts_cfg = ai.get("tts") or {}
-        adapter = tts_cfg.get("adapter") or "off"
-        if adapter != "off":
-            try:
-                self.tts = TtsEngine(adapter, tts_cfg)
-            except ValueError:
-                self.tts = None
+        if tts is not None:
+            self.tts: TtsEngine | None = tts
+        else:
+            self.tts = None
+            tts_cfg = dict(ai.get("tts") or {})
+            adapter = tts_cfg.get("adapter") or "off"
+            if adapter != "off":
+                if adapter == "local":
+                    from . import config as cfg_mod
+                    if (cfg or {}).get("_root"):
+                        tts_cfg["_root"] = cfg["_root"]
+                    asr_models_dir = ((cfg or {}).get("asr") or {}).get("models_dir")
+                    if asr_models_dir:
+                        tts_cfg["_models_dir"] = str(cfg_mod.resolve(cfg, asr_models_dir))
+                try:
+                    self.tts = TtsEngine(adapter, tts_cfg)
+                except ValueError:
+                    self.tts = None
         # 生成出来的音频得有地方去。原先 synth() 的返回值被直接丢弃，
         # 结果「TTS 成功」却什么都没播出来（实测确认）。
         self.player = player
@@ -265,7 +234,7 @@ class AiPipeline:
     # ------------------------------------------------------------------
     def handle(self, question: str, snap, kind: QueryKind, laps: list[dict],
                rule_ok: bool = False, intent: str | None = None,
-               cancelled=None) -> AiResult:
+               cancelled=None, skip_start_beep: bool = False) -> AiResult:
         """走完整条链。任何失败都返回 ok=False，不抛异常给引擎。
 
         ``cancelled``（审计 A12）：可选的取消探针。AI 被关闭/切换后，在途请求
@@ -290,9 +259,9 @@ class AiPipeline:
             self._log(question, kind, result)
             return result
 
-        def freshness() -> str | None:
+        def freshness(*, check_deadline=True) -> str | None:
             age = initial_age + time.monotonic() - started
-            if age > const.AI_TOTAL_DEADLINE_HARD_MAX:
+            if check_deadline and age > const.AI_TOTAL_DEADLINE_HARD_MAX:
                 return '回答生成超过实时数据预算'
             if self.snapshot_provider is None:
                 return None
@@ -315,7 +284,6 @@ class AiPipeline:
 
         def speak(result: AiResult) -> AiResult:
             result.checks['pre_tts_data_age_s'] = round(initial_age + time.monotonic() - started, 3)
-            cancel_notified = {"done": False}
             # 取消检查必须在写 Overlay / 出声之前：旧回答一旦写进 live，
             # 就会覆盖用户当前应该看到的内容（审计 A12）。
             if is_cancelled():
@@ -323,7 +291,7 @@ class AiPipeline:
                 return done(self._mark_cancelled(result))
             stale = freshness()
             if stale:
-                self._expire(result, stale)
+                self._expire(result, stale, cancelled=is_cancelled)
             else:
                 # 圈速口语化必须在三道闸之后、TTS 之前：改写后的文本才是
                 # 用户看到/听到的那一份，数字校验仍然只认原始引用。
@@ -332,11 +300,14 @@ class AiPipeline:
                 # 等播完再写等于晚一整句的时长，Overlay 就失去「实时」意义了。
                 self._notify_live(result.text)
                 self._maybe_speak(result.text, result, before_play=freshness,
-                                  cancelled=is_cancelled)
+                                  cancelled=is_cancelled,
+                                  during_play=lambda: freshness(check_deadline=False),
+                                  skip_start_beep=skip_start_beep)
                 # 审计复审：取消可能发生在 TTS 合成期间，此时 live 已经写了
                 # 旧答案；取消后必须把 Overlay 复位，不能停在旧答案/思考中。
-                if result.checks.get("cancelled") or is_cancelled():
-                    self._notify_cancel()
+            if result.checks.get("cancelled") or is_cancelled():
+                self._mark_cancelled(result)
+                self._notify_cancel()
             return done(result)
 
         # 已在取消状态的请求连模型都不该再发（关闭 AI 后才启动的旧任务）。
@@ -374,7 +345,10 @@ class AiPipeline:
         try:
             payload = self.client.ask(ctx, question)
         except LlmError as exc:
-            timed_out = "timeout" in str(exc).lower() or "超时" in str(exc)
+            cause = exc.__cause__
+            timed_out = (isinstance(cause, TimeoutError)
+                         or isinstance(getattr(cause, "reason", None), TimeoutError)
+                         or "timeout" in str(exc).lower() or "超时" in str(exc))
             self.breaker.record(self.client.last_latency_ms or 0, timed_out)
             return done(AiResult(reason=f"模型调用失败：{exc}"))
 
@@ -412,7 +386,7 @@ class AiPipeline:
         confidence = payload.get("confidence")
         if confidence is not None and (isinstance(confidence, bool)
                                        or not isinstance(confidence, (int, float))
-                                       or confidence != confidence):
+                                       or not 0 <= confidence <= 1):
             return done(AiResult(reason="模型返回格式异常：confidence 不是有限数值"))
 
         ok, checks = answer_checks.run_all(payload, ctx, question,
@@ -421,13 +395,13 @@ class AiPipeline:
             return done(AiResult(reason="校验未通过：" + checks.get("reasons", ""),
                                  checks=checks, evidence={'answer': text, 'context': ctx}))
 
-        # A05：模板决定能否复用，不决定答案是否依赖会过期的数据。
-        # 缺失/null dynamic 也不能经 engine 的 bool() 变成静态知识；
-        # 当前已校验文字仍可显示，但没有明确动态声明时不接纳模板。
+        # 缺失 dynamic 按动态处理，防止赛后把实时结论存成静态知识。
+        # 复盘仅在用户手动采纳后使用本次实际送检的上下文生成模板。
         result = AiResult(
             ok=True, text=text, source="model", checks=checks,
-            dynamic=dynamic is not False,
-            template=template if dynamic is True else None)
+            dynamic=dynamic is not False or bool(data_used),
+            template=template if dynamic is True else None,
+            evidence={"answer": text, "context": ctx, "can_extract_template": dynamic is True})
         return speak(result)
 
     # ------------------------------------------------------------------
@@ -439,12 +413,18 @@ class AiPipeline:
         if hit is None:
             return None
         kind_name, row = hit
+        ctx = race_context.build(snap, laps, kind, question)
         if kind_name == "knowledge":
-            # A09：命中记录必须带出源条目 ID，复盘标错时才有对象可停用。
-            return AiResult(ok=True, text=row.get("a", ""), source="learn",
+            text = row.get("a")
+            if not isinstance(text, str) or not text.strip():
+                return None
+            ok, checks = answer_checks.run_all(
+                {"answer": text, "data_used": []}, ctx, question, self.max_answer_chars)
+            if not ok:
+                return None
+            return AiResult(ok=True, text=text, source="learn", checks=checks,
                             evidence={"learn_entry_id": row.get("id"),
                                       "learn_kind": "knowledge"})
-        ctx = race_context.build(snap, laps, kind, question)
         filled = fill_template(row.get("template") or {}, ctx)
         if filled is None:
             return None           # 填不出来就退回模型，不要播半句
@@ -473,9 +453,14 @@ class AiPipeline:
         result.dynamic = False
         result.template = None
         result.checks = {**result.checks, "cancelled": "yes"}
+        if "tts" in result.checks:
+            result.checks["tts"] = "cancelled"
         return result
 
-    def _expire(self, result: AiResult, reason: str) -> None:
+    def _expire(self, result: AiResult, reason: str, *, cancelled=None) -> None:
+        if cancelled is not None and cancelled():
+            self._mark_cancelled(result)
+            return
         result.ok = False
         result.source = 'refused'
         result.reason = reason
@@ -484,7 +469,8 @@ class AiPipeline:
         result.template = None
         result.checks = {**result.checks, 'freshness': 'expired'}
         # 固定提示不引用遥测数值，不把过期回答或模板留给播放/学习路径。
-        self._maybe_speak(result.text, result)
+        self._notify_live(result.text)
+        self._maybe_speak(result.text, result, cancelled=cancelled)
 
     def _notify_cancel(self) -> None:
         """把 Overlay 从“思考中/旧答案”复位到“本次回答已取消”。"""
@@ -508,7 +494,8 @@ class AiPipeline:
             pass
 
     def _maybe_speak(self, text: str, result: AiResult, before_play=None,
-                      cancelled=None) -> None:
+                      cancelled=None, during_play=None,
+                      skip_start_beep: bool = False) -> None:
         """有 TTS 就合成并**播放**；失败只记一笔，文字照常返回。
 
         刻意捕获 `Exception` 而不只是 `TtsError`：TTS 是可选装饰，
@@ -524,6 +511,68 @@ class AiPipeline:
             result.checks = {**result.checks, "tts": "disabled"}
             return
         try:
+            # 本地离线 ZipVoice 支持分块流式边合成边播：
+            # 只要第 1 分块算完（~0.7–0.95s）就立刻做取消/新鲜度闸检查并开流起播，
+            # 后续分块在播放窗口内由后台线程并发算完无缝续播，大幅压低首字延迟并避免 6s 过期误杀。
+            can_stream = (
+                getattr(self.tts, "supports_streaming", False) is True
+                and self.player is not None
+                and getattr(self.player, "supports_streaming", False) is True
+                and callable(getattr(self.player, "play_stream", None))
+            )
+            if can_stream:
+                t_stream = time.monotonic()
+                first_ms = None
+                stale = None
+                started = threading.Event()
+
+                def stop_playing():
+                    nonlocal stale
+                    if cancelled is not None and cancelled():
+                        return True
+                    if started.is_set() and during_play is not None and stale is None:
+                        stale = during_play()
+                    return bool(stale)
+
+                def checked_chunks():
+                    nonlocal first_ms, stale
+                    options = {"skip_start_beep": True} if skip_start_beep else {}
+                    for chunk in self.tts.synth_stream(text, cancelled=stop_playing, **options):
+                        if stop_playing():
+                            return
+                        if first_ms is None:
+                            first_ms = round((time.monotonic() - t_stream) * 1000)
+                            if before_play is not None:
+                                stale = before_play()
+                                if stale:
+                                    return
+                        yield chunk
+
+                def start_playing():
+                    nonlocal stale
+                    if before_play is not None:
+                        stale = before_play()
+                    if not stale:
+                        started.set()
+
+                try:
+                    elapsed = self.player.play_stream(
+                        checked_chunks(), on_start=start_playing, cancelled=stop_playing)
+                finally:
+                    if cancelled is not None and cancelled():
+                        self._mark_cancelled(result)
+                if result.checks.get("cancelled"):
+                    return
+                if stale:
+                    self._expire(result, stale, cancelled=cancelled)
+                    return
+                result.checks = {
+                    **result.checks,
+                    "tts": "ok(stream)" if elapsed and first_ms is not None else "stopped",
+                    "tts_first_chunk_ms": first_ms,
+                }
+                return
+
             audio = self.tts.synth(text)
             if cancelled is not None and cancelled():
                 self._mark_cancelled(result)
@@ -532,7 +581,7 @@ class AiPipeline:
             if before_play is not None:
                 stale = before_play()
                 if stale:
-                    self._expire(result, stale)
+                    self._expire(result, stale, cancelled=cancelled)
                     return
             # 实测问题：这里原先只检查「合成没报错」，把音频字节丢掉了，
             # 于是界面显示 tts: ok，实际一声没出。必须真的交给播放器。
@@ -543,7 +592,10 @@ class AiPipeline:
             result.checks = {**result.checks,
                              "tts": "ok" if played else "ok(no-player)"}
         except Exception as exc:       # noqa: BLE001
-            result.checks = {**result.checks, "tts": f"fail: {exc}"[:120]}
+            if cancelled is not None and cancelled():
+                self._mark_cancelled(result)
+            else:
+                result.checks = {**result.checks, "tts": f"fail: {exc}"[:120]}
 
     def _log(self, question: str, kind: QueryKind, result: AiResult) -> None:
         try:

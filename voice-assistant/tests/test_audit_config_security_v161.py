@@ -21,9 +21,6 @@ from src import config
 
 def _base_config_file(directory: Path) -> Path:
     base = config.load()
-    for key in ("dir", "extra_dir", "telemetry_dir"):
-        if base["voice_pack"].get(key):
-            base["voice_pack"][key] = str(config.resolve(base, base["voice_pack"][key]))
     base["playback"]["enabled"] = False
     path = directory / "config.yaml"
     path.write_text(yaml.safe_dump(base, allow_unicode=True), encoding="utf-8")

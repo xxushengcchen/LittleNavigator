@@ -9,70 +9,19 @@ from src.query_class import QueryKind
 
 
 class EngageMatrixTests(unittest.TestCase):
-    def test_safety_never_engages_in_any_mode(self):
-        for mode in ("full", "analysis_key", "whitelist", "all"):
-            with self.subTest(mode=mode):
-                self.assertFalse(should_engage(QueryKind.SAFETY, mode, rule_ok=False))
-
-    def test_analysis_engages_in_all_modes(self):
-        for mode in ("full", "analysis_key", "whitelist", "all"):
-            with self.subTest(mode=mode):
-                self.assertTrue(should_engage(QueryKind.ANALYSIS, mode, rule_ok=False))
-
-    def test_whitelist_does_not_engage_unknown(self):
-        self.assertFalse(should_engage(QueryKind.UNKNOWN, "whitelist", rule_ok=False))
-
-    def test_full_engages_unknown(self):
-        self.assertTrue(should_engage(QueryKind.UNKNOWN, "full", rule_ok=False))
-
-    def test_analysis_key_does_not_engage_unknown(self):
-        # 没听懂就照实说没听懂，比花 3 秒猜更好
-        self.assertFalse(should_engage(QueryKind.UNKNOWN, "analysis_key", rule_ok=False))
-
-    def test_known_with_rule_ok_not_engaged_except_all_mode(self):
-        for mode in ("full", "analysis_key", "whitelist"):
-            with self.subTest(mode=mode):
-                self.assertFalse(should_engage(QueryKind.KNOWN, mode, rule_ok=True))
-
-    def test_all_mode_engages_known_even_with_rule_answer(self):
-        # 「全部交给 AI」的核心区别：规则层答得上的 KNOWN 也要交出去，
-        # 否则用户听到的仍是旧规则答案，档位等于没生效。
-        self.assertTrue(should_engage(QueryKind.KNOWN, "all", rule_ok=True))
-        self.assertTrue(should_engage(QueryKind.KNOWN, "all", rule_ok=False))
-
-    def test_all_mode_engages_unknown(self):
-        self.assertTrue(should_engage(QueryKind.UNKNOWN, "all", rule_ok=False))
-
-    def test_all_mode_keeps_safety_and_operation_local(self):
-        # 两条红线在任何档位都不放行；all 档也不例外。
+    def test_safety_and_operation_never_engage(self):
         for kind in (QueryKind.SAFETY, QueryKind.OPERATION):
             with self.subTest(kind=kind.value):
                 self.assertFalse(should_engage(kind, "all", rule_ok=False))
 
-    def test_all_mode_matrix_is_exhaustive(self):
-        """all 档完整矩阵：除 SAFETY/OPERATION 外全放行。"""
+    def test_all_racing_queries_engage_ai(self):
         expected = {QueryKind.SAFETY: False, QueryKind.OPERATION: False,
                     QueryKind.ANALYSIS: True, QueryKind.KNOWN: True,
                     QueryKind.UNKNOWN: True}
         for kind, want in expected.items():
             for rule_ok in (False, True):
                 with self.subTest(kind=kind.value, rule_ok=rule_ok):
-                    self.assertEqual(
-                        should_engage(kind, "all", rule_ok=rule_ok), want)
-
-    def test_known_without_rule_answer_full_engages(self):
-        self.assertTrue(should_engage(QueryKind.KNOWN, "full", rule_ok=False))
-
-    def test_known_without_rule_answer_whitelist_needs_intent(self):
-        self.assertTrue(should_engage(QueryKind.KNOWN, "whitelist", rule_ok=False,
-                                      intent="query_laptime",
-                                      whitelist=["query_laptime"]))
-        self.assertFalse(should_engage(QueryKind.KNOWN, "whitelist", rule_ok=False,
-                                       intent="query_flags",
-                                       whitelist=["query_laptime"]))
-
-    def test_known_without_rule_answer_analysis_key_gated(self):
-        self.assertFalse(should_engage(QueryKind.KNOWN, "analysis_key", rule_ok=False))
+                    self.assertEqual(should_engage(kind, "all", rule_ok=rule_ok), want)
 
 
 def cfg(**ai):
@@ -122,6 +71,8 @@ class HandleTests(unittest.TestCase):
         self.assertTrue(r.ok)
         self.assertEqual(r.source, "model")
         self.assertEqual(r.text, "油够跑 6.2 圈")
+        self.assertIsNone(r.template)
+        self.assertEqual(r.evidence["context"]["now"]["laps_of_fuel"], 6.2)
 
     def test_failed_check_downgrades(self):
         p = AiPipeline(cfg(mode="full"), out=io.StringIO())
@@ -186,6 +137,16 @@ class HandleTests(unittest.TestCase):
         self.assertFalse(r.ok)
         ask.assert_not_called()
 
+    def test_transport_wall_clock_timeout_opens_breaker(self):
+        p = AiPipeline(cfg(mode="full"), out=io.StringIO())
+        with patch("src.llm_engine.http_transport.fetch_bytes",
+                   side_effect=TimeoutError("网络请求超过 3.0 秒没有返回")) as fetch:
+            for _ in range(4):
+                result = p.handle("油还够吗", snap(), QueryKind.ANALYSIS, [])
+                self.assertFalse(result.ok)
+        self.assertEqual(fetch.call_count, 3)
+        self.assertEqual(p.breaker.state, "open")
+
     def test_tts_failure_does_not_lose_text(self):
         c = cfg(mode="full")
         c["ai"]["tts"] = {"adapter": "openai", "base_url": "http://x",
@@ -211,7 +172,7 @@ class StatusTests(unittest.TestCase):
         s = p.status()
         self.assertTrue(s["configured"])
         self.assertTrue(s["available"])
-        self.assertEqual(s["mode"], "whitelist")
+        self.assertEqual(s["mode"], "all")
 
 
 if __name__ == '__main__':

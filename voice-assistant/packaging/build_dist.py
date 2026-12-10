@@ -1,20 +1,19 @@
-"""一键打包：出 exe，再把语音包 / 模型 / 配置铺进发行目录。
+"""一键打包：出 exe，再把本地 ASR / TTS 模型与配置铺进发行目录。
 
-    python packaging/build_dist.py               # 完整包（含模型与语音包，约 500 MB）
+    python packaging/build_dist.py               # 完整包（含本地 ASR 与离线 TTS 模型）
     python packaging/build_dist.py --no-assets   # 只出程序本体（体积小，开发自测用）
-    python packaging/build_dist.py --zip         # 顺便压成 zip（几百 MB，要几分钟）
+    python packaging/build_dist.py --zip         # 顺便压成 zip
 
 产物：build/dist/小小领航员/
     小小领航员.exe          双击启动
-    config.yaml             设置（相对路径，指向同目录的语音包与模型）
-    intents_examples.yaml   短语库（加词改这份）
-    models/                 语音识别模型
-    build/pack/             语音包
-    build/assistant-extra/  助手补充素材
+    config.yaml             设置（相对路径，指向同目录的本地模型）
+    models/sense-voice/     本地语音识别模型（SenseVoice）
+    models/tts/             本地离线语音合成模型（ZipVoice-Distill，如有）
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import pathlib
 import re
 import shutil
@@ -34,6 +33,13 @@ PROJ = VA.parent                                        # iRacing spotter/
 PKG = VA / "packaging"
 DIST = PROJ / "build" / "dist"
 APP_NAME = "小小领航员"
+CUE_RELATIVE_PATH = pathlib.Path("assets/audio/radio_cue.wav")
+CUE_SHA256 = "10c8146de94e00b9db7e18011cc8c877e7cc2ba8bf898fd634780edcdda6466c"
+
+
+def check_release_cue(path: pathlib.Path) -> None:
+    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != CUE_SHA256:
+        raise ValueError(f"发行提示音缺失或 SHA-256 不一致：{path}")
 
 
 class ReleaseConfigError(ValueError):
@@ -69,7 +75,7 @@ def sanitize_release_config(text: str) -> tuple[str, list[str]]:
     """发行前把工作区 config.yaml 收敛成安全配置。
 
     - 内联密钥（api_key/token/secret/password 等非空字面值）直接失败：这类
-      值必须走 config.local.yaml 或环境变量，不能随安装包分发。
+      值必须走 环境变量或当前会话，不能随安装包分发。
     - ai / car_control 的 enabled 危险开关强制改 false（构建仍继续，但会打印
       警告），避免维护者临时改配置后误发“默认开启改车/AI”的包。
     """
@@ -132,7 +138,7 @@ def sanitize_release_config(text: str) -> tuple[str, list[str]]:
         if leftover:
             raise ReleaseConfigError(
                 "发行配置包含内联密钥：" + ", ".join(sorted(set(leftover)))
-                + "。请改用 config.local.yaml 或环境变量。")
+                + "。请改用 环境变量或当前会话。")
         changed = False
         for sec in _DANGEROUS_SECTIONS:
             block = parsed.get(sec)
@@ -146,7 +152,7 @@ def sanitize_release_config(text: str) -> tuple[str, list[str]]:
     if leaked:
         raise ReleaseConfigError(
             "发行配置含未清空的内联密钥字段：" + "、".join(sorted(set(leaked)))
-            + "；请改用 config.local.yaml 或环境变量，不要随安装包分发")
+            + "；请改用 环境变量或当前会话，不要随安装包分发")
     return "\n".join(out), warnings
 
 
@@ -161,14 +167,9 @@ def make_config() -> str:
     text, warnings = sanitize_release_config(text)
     for warning in warnings:
         print(f"警告：{warning}", file=sys.stderr)
-    text = re.sub(r"(?m)^(\s*dir:).*$", r'\1 "build/pack/Mandarin-CNTW-Xusheng_Chen"',
-                  text, count=1)
-    text = re.sub(r"(?m)^(\s*extra_dir:).*$", r'\1 "build/assistant-extra"',
-                  text, count=1)
     text = re.sub(r"(?m)^(\s*models_dir:).*$", r'\1 "models"', text, count=1)
-    text = re.sub(r"(?m)^(\s*telemetry_dir:).*$", r'\1 "build/assistant-telemetry"', text, count=1)
-    banner = ("# 发行版配置：相对路径都指向本目录下的语音包与模型。\n"
-              "# 改完保存即生效（界面上能改的项会被 config.local.yaml 覆盖）。\n")
+    banner = ("# 发行版配置：相对路径指向本目录下的本地 ASR / TTS 模型。\n"
+              "# 界面上修改的配置会写入 config.local.yaml 覆盖默认项。\n")
     return banner + text
 
 
@@ -180,65 +181,53 @@ def readme() -> str:
 
 一、启动与第一次使用
 双击「小小领航员.exe」打开原生窗口。关闭窗口时可选择最小化到托盘继续后台运行，或直接退出。
-在「语音输入」选麦克风，采集键盘或方向盘 PTT 按钮。
-开启监听，按住按钮说「油还够吗」，松开后等待回答。
-规则问答与本地语音识别无需联网或 API Key。
+1. 在「语音输入」选麦克风，采集键盘或方向盘 PTT 按钮。
+2. 在「AI 工程师」填写模型接口地址、模型名与 API Key，保存并测试连接。
+3. 在「语音播报」确认使用内置「本地离线 ZipVoice（免 API Key）」或切换云端 TTS，并选择耳机输出与音量。
+4. 开启监听，按住说话键提问，松开后听领航员播报。
 命令行：--sim 使用明确标记的模拟数据；--port 8788 更换端口。
 
-二、十一个页面
+二、八个页面
 比赛控制台    连接状态、最近回答、油量/名次/后车差距/上一圈、进站勾选读回
-问答记录      提问、回答和执行结果；可导出日志
-诊断统计      实际命中路径、首包延迟分布与未命中问法
-语音输入      模型、麦克风、PTT 绑定与误触阈值（自动保存）
-语音播报      音量、变体冷却与试听（自动保存）
-音频路由      耳机输出（自动保存）
-AI 工程师     模型、TTS、专用分析键、赛后复盘（每区单独保存）
-进站控制      允许语音改车、执行回读与只读服务示意图（单独保存）
-识别设置      严格语音模式与识别边界（自动保存）
-文字试问      预览解析，再选择「执行并播报」；操作类会改变进站设置
-知识库        短语与意图的连线图、矩阵、可疑样本和数据缺口（只读）
+问答记录      提问、回答与执行结果；可导出诊断日志
+诊断统计      响应耗时分布、路径占比与未成功记录
+语音输入      SenseVoice 本地识别、麦克风、PTT 绑定与误触阈值（自动保存）
+语音播报      本地离线 ZipVoice / 云端 TTS 引擎、试听、主音量与耳机输出
+AI 工程师     大模型接入、思考模式、游戏内 Overlay 与赛后复盘学习库
+进站控制      语音改车开关、执行回读与只读进站服务示意图
+文字试问      预检红线与通道状态，并直接发送测试问答或进站指令
 
 窗口可调整大小。断线时清空遥测；— 表示未读到，0 是真实零值。
 轮胎示意图只是读回，不可点击改车。模拟数据不会冒充真实游戏。
 
-「知识库」是只读的诊断页面：把短语、意图和回答字段的对应关系画成连线图，
-可切换矩阵视图，也能点开一个意图看它由哪些问法支撑。「可疑样本」列出能被
-两条以上意图同时接受的问法，「数据缺口」是游戏端本来读不到的值，不是缺陷。
+三、AI 工程师与语音播报
+在「AI 工程师」启用 AI，选择预设或填 base_url / model / API Key，保存并测试连接。
+模型有超时、字数和数值来源三道事实校验；遥测读不到或状态变化时会拒答。
+语音播报默认使用内置本地离线 sherpa-onnx ZipVoice-Distill（纯 CPU、免 API Key）；
+也支持切换豆包或 OpenAI 兼容语音服务，或关闭播报仅显示文字与游戏内 Overlay。
+游戏内 Overlay 默认关闭，在「AI 工程师」页开启，可调透明度与布局，用 Ctrl+Alt+O 临时显示/隐藏。
 
-三、AI 与 TTS（可选，默认关闭）
-在「AI 工程师」启用 AI，选择预设或填 base_url / model / API Key，
-保存并测试连接。模型费用由自己的服务账号承担。
-TTS 在同页的折叠区单独配置、保存；不配 TTS 时 AI 只有文字。
-模型有超时、长度和数值来源检查；数据变化或读不到时会拒答。
-这些检查不能替代真实比赛与语音识别验证。
-响应方式可选「全部交给 AI」：连规则答得上的也交给模型；
-安全、处罚与改车仍走本地规则；需配好 TTS 才能听到回答。
-「等待语音」可在同页开关；游戏内 Overlay 默认关闭，在 AI 页开启，
-可调透明度，用 Ctrl+Alt+O 临时显示/隐藏。
-
-四、语音改车（可选，默认关闭）
+四、语音进站控制（可选，默认关闭）
 在「进站控制」启用并保存，然后说「帮我取消换胎」「只换左侧轮胎」
 「帮我加10升油」「取消快修」「勾上快修」。
 当前加油只发送整数升数；小数明确拒绝，不会静默取整。
-换胎、加油、快修、挡风清洁与清空进站均走确定性词表。
+换胎、加油、快修、挡风清洁与清空进站均走本地确定性词表，绝不经过大模型。
 不支持轮胎配方、刹车平衡、TC/ABS 或雨刷操作。
-「我是否需要快修」按咨询处理，不依赖问号；单独「快修」仍是快捷口令。
 语音可能识别错误，建议先在练习赛核对游戏黑框与软件读回。
 
 五、数据和文件
-安装版设置/日志/状态：%LOCALAPPDATA%\LittleNavigator
-便携版设置/日志/状态：程序目录；config.local.yaml 覆盖默认配置。
+安装版设置/日志/学习库：%LOCALAPPDATA%\LittleNavigator
+便携版设置/日志/学习库：程序目录；config.local.yaml 覆盖默认配置。
 升级前退出程序，在相同范围和位置安装。升级和卸载保留用户数据。
-intents_examples.yaml 是短语库；models 是本地模型；build 下是语音。
+models/sense-voice 是本地语音识别模型；models/tts 是本地离线语音合成模型。
 使用说明、LICENSE、LICENSE-CHANGE.md、ASSETS-LICENSE.md、COMMERCIAL-LICENSE.md、
 TRADEMARK.md、INSTALLER-EULA.md、THIRD_PARTY_NOTICES.md 随包提供。
-个人非商业免费；商业使用需单独取得商业授权（见 COMMERCIAL-LICENSE.md）。
+源代码按 MIT License 开源（见 LICENSE）；第三方素材与品牌权利另见 THIRD_PARTY_NOTICES.md 与 ASSETS-LICENSE.md。
 不要向公开反馈上传 API Key 或完整个人日志。
 
 六、数据范围
 前后车秒差是估计值；冷胎压是设定值，胎温/磨损是进站历史值。
 事故点不能判断具体车损；没有可靠圈差就不能用秒差代替。
-一次询问一个具体项目。软件不支持多轮对话或主动工程师提醒。
 连接失败检查游戏是否运行；麦克风失败检查 Windows 权限与设备。
 修改失败查看明确错误与游戏读回；反馈时附版本、原话和预期结果。
 
@@ -252,6 +241,30 @@ def copy_tree(src: pathlib.Path, dst: pathlib.Path) -> int:
         raise FileNotFoundError(f"缺少发行素材：{src}")
     shutil.copytree(src, dst, dirs_exist_ok=True)
     return sum(1 for _ in dst.rglob("*") if _.is_file())
+
+
+def check_release_tts_assets(model_root: pathlib.Path, config: str) -> None:
+    import yaml
+
+    tts = (yaml.safe_load(config).get("ai") or {}).get("tts") or {}
+    if tts.get("adapter") != "local":
+        return
+    if tts.get("model_dir") or tts.get("prompt_wav") or tts.get("prompt_text"):
+        raise ReleaseConfigError("发行版必须使用随包 models/tts 和默认参考音色")
+    sys.path.insert(0, str(VA))
+    from src.config import LOCAL_TTS_VOICES
+    from src.tts_engine import TtsEngine
+
+    for voice in LOCAL_TTS_VOICES:
+        engine = TtsEngine("local", {"model_dir": str(model_root), "local_voice": voice})
+        assets = engine._local_assets()
+        for name in ("phontab", "phondata", "phonindex", "intonations"):
+            path = assets["data_dir"] / name
+            if not path.is_file() or not path.stat().st_size:
+                raise ReleaseConfigError(f"TTS eSpeak 数据缺失：{path}")
+        for key in ("encoder", "decoder", "vocoder", "tokens", "lexicon", "prompt_wav"):
+            if not assets[key].stat().st_size:
+                raise ReleaseConfigError(f"{voice} 模型资产为空：{assets[key]}")
 
 
 def main() -> int:
@@ -270,6 +283,11 @@ def main() -> int:
         print("配置检查通过：无内联密钥，ai/car_control 危险开关已强制关闭。")
         return 0
 
+    release_config = make_config()
+    check_release_cue(VA / CUE_RELATIVE_PATH)
+    tts_src = PROJ / "models" / "tts"
+    if not args.no_assets:
+        check_release_tts_assets(tts_src, release_config)
     dist = args.dist_root.resolve()
     if not dist.is_relative_to((PROJ / 'build').resolve()) or dist == (PROJ / 'build').resolve():
         raise ValueError('发行目录必须位于本项目 build 的子目录内')
@@ -281,10 +299,7 @@ def main() -> int:
         shutil.rmtree(out_dir)
     if not args.no_assets:
         required = [PROJ / "models" / "sense-voice" / "model.int8.onnx",
-                    PROJ / "models" / "sense-voice" / "tokens.txt",
-                    PROJ / "build" / "pack" / "Mandarin-CNTW-Xusheng_Chen" / "spmsg.txt",
-                    PROJ / "build" / "assistant-extra" / "spmsg.txt"]
-        required.append(PROJ/'build'/'assistant-telemetry'/'spmsg.txt')
+                    PROJ / "models" / "sense-voice" / "tokens.txt"]
         for asset in required:
             if not asset.is_file():
                 raise FileNotFoundError(f"缺少发行素材：{asset}")
@@ -296,10 +311,11 @@ def main() -> int:
          "--workpath", str(PROJ / "build" / "pyinstaller"),
          str(PKG / "xiaoxiao.spec")], cwd=str(VA))
 
-    # ---- 铺配置与素材 ----
-    (out_dir / "config.yaml").write_text(make_config(), encoding="utf-8")
+    check_release_cue(out_dir / "_internal" / CUE_RELATIVE_PATH)
+
+    # ---- 铺配置与本地模型 ----
+    (out_dir / "config.yaml").write_text(release_config, encoding="utf-8")
     (out_dir / "使用说明.txt").write_text(readme(), encoding="utf-8")
-    shutil.copy2(VA / "intents_examples.yaml", out_dir / "intents_examples.yaml")
     shutil.copy2(VA / "VERSION", out_dir / "VERSION")
     for notice in ("LICENSE", "LICENSE-CHANGE.md", "ASSETS-LICENSE.md",
                    "COMMERCIAL-LICENSE.md", "TRADEMARK.md",
@@ -308,21 +324,17 @@ def main() -> int:
     # 审计 Q22：ASSETS-LICENSE 指向的素材追溯清单也要随包提供，
     # 否则安装后那个相对链接是断的（用户看不到来源与指纹）。
     provenance = PROJ / "docs" / "assets-provenance.md"
-    # 审计复审：这是 ASSETS-LICENSE 里引用的必需素材，缺了就是断链，
-    # 不能“有就复制、没有也发版”。
     if not provenance.is_file():
         raise SystemExit(f"缺少必需素材：{provenance}（ASSETS-LICENSE 引用它）")
     (out_dir / "docs").mkdir(parents=True, exist_ok=True)
     shutil.copy2(provenance, out_dir / "docs" / "assets-provenance.md")
     if not args.no_assets:
-        print("铺模型与语音包（几百 MB，慢一点）…")
+        print("铺本地 ASR 与离线 TTS 模型…")
         n1 = copy_tree(PROJ / "models" / "sense-voice", out_dir / "models" / "sense-voice")
-        n2 = copy_tree(PROJ / "build" / "pack" / "Mandarin-CNTW-Xusheng_Chen",
-                       out_dir / "build" / "pack" / "Mandarin-CNTW-Xusheng_Chen")
-        n3 = copy_tree(PROJ / "build" / "assistant-extra",
-                       out_dir / "build" / "assistant-extra")
-        n4 = copy_tree(PROJ/'build'/'assistant-telemetry',out_dir/'build'/'assistant-telemetry')
-        print(f"模型 {n1} 个文件 / 语音包 {n2} 个 / 助手素材 {n3+n4} 个")
+        tts_out = out_dir / "models" / "tts"
+        n_tts = copy_tree(tts_src, tts_out) if tts_src.is_dir() else 0
+        check_release_tts_assets(tts_out, release_config)
+        print(f"本地 ASR 模型 {n1} 个文件 / 本地 TTS {n_tts} 个文件")
 
     total = sum(f.stat().st_size for f in out_dir.rglob("*") if f.is_file())
     print(f"\n发行目录：{out_dir}")

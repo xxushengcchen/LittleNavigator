@@ -140,25 +140,20 @@ class RaceSequenceTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         cfg = make_cfg(pathlib.Path(tmp.name).resolve(), True)
-        with patch('src.engine.VoicePack.load_many', return_value=fake_pack(
-                {'AST_CC_TYRE', 'AST_CC_FUEL', 'AST_CC_CLEAR', 'AST_CC_FR', 'AST_CC_FAIL',
-                 'AST_AI_SEE_SCREEN'})):
-            self.a = Assistant(cfg, no_play=True, out=io.StringIO())
+        self.a = Assistant(cfg, no_play=True, out=io.StringIO())
         self.addCleanup(self.a.close)
         self.sdk = GameSdk(connected=True)
         self.a.car.sdk = self.sdk
-        self.a.matcher = MagicMock()
-        self.a.matcher.match.return_value = MagicMock(intent=None, reason='未命中', ranked=[])
         self.a.snapshot = lambda: types.SimpleNamespace(pit_sv_flags=self.sdk.flags,
-                                                       pit_sv_fuel=self.sdk.fuel)
+                                                        pit_sv_fuel=self.sdk.fuel)
 
     def test_exact_five_utterances_change_default_services_and_confirm_in_order(self):
-        cases = [('帮我取消换胎', 0x70, 'AST_CC_CLEAR'),
-                 ('我马上要进站，帮我换左侧轮胎', 0x75, 'AST_CC_TYRE'),
-                 ('我要进站了，帮我加10升油', 0x75, 'AST_CC_FUEL'),
-                 ('我要进站了，帮我取消快修', 0x35, 'AST_CC_CLEAR'),
-                 ('我要进站了，帮我勾上快修', 0x75, 'AST_CC_FR')]
-        with patch.object(self.a, '_say') as say:
+        cases = [('帮我取消换胎', 0x70, '已取消换胎。'),
+                 ('我马上要进站，帮我换左侧轮胎', 0x75, '已设置换胎。'),
+                 ('我要进站了，帮我加10升油', 0x75, '已设置加油10升。'),
+                 ('我要进站了，帮我取消快修', 0x35, '已取消快修。'),
+                 ('我要进站了，帮我勾上快修', 0x75, '已勾选快修。')]
+        with patch.object(self.a, '_speak_text') as say:
             for q, flags, msg in cases:
                 with self.subTest(q=q):
                     r = self.a.ask(q)
@@ -170,21 +165,20 @@ class RaceSequenceTests(unittest.TestCase):
 
     def test_unknown_verification_does_not_play_success(self):
         self.a.snapshot = lambda: types.SimpleNamespace(pit_sv_flags=None)
-        with patch.object(self.a, '_say') as say:
+        with patch.object(self.a, '_speak_text') as say:
             r = self.a.ask('帮我取消换胎')
         self.assertFalse(r['ok'])
-        self.assertEqual(say.call_args.args[0], 'AST_CC_FAIL')
+        self.assertIn('失败', say.call_args.args[0])
 
-    def test_spoken_ai_answer_does_not_append_see_screen_prompt(self):
+    def test_spoken_ai_answer_updates_live_cleanly(self):
         from src.ai_pipeline import AiResult
         from src.query_class import QueryKind
         self.a.ai = MagicMock()
         self.a.ai.handle.return_value = AiResult(ok=True, text='当前没有足够的圈记录。',
                                                  checks={'tts': 'ok'})
-        with patch.object(self.a, '_say') as say:
-            result = self.a.ask_ai('我为什么在变慢', QueryKind.ANALYSIS, None, False)
+        result = self.a.ask_ai('我为什么在变慢', QueryKind.ANALYSIS, None, False)
         self.assertTrue(result['ok'])
-        say.assert_not_called()
+        self.assertEqual(self.a.live['answer'], '当前没有足够的圈记录。')
 
 
 class TextAiRouteTests(unittest.TestCase):
@@ -247,16 +241,6 @@ class SpokenAnswerTests(unittest.TestCase):
         pipe._maybe_speak(result.text, result)
         pipe.tts.synth.assert_not_called()
         self.assertEqual(result.checks['tts'], 'disabled')
-
-
-class TimeQuestionTests(unittest.TestCase):
-    def test_remaining_time_question_is_not_confused_with_repair_time(self):
-        from src.phrase_match import PhraseMatcher
-        matcher = PhraseMatcher()
-        for q in ('还剩多久', '还剩多少时间', '剩余时间多少', '还有多少时间'):
-            with self.subTest(q=q):
-                self.assertEqual(matcher.match(q).intent, 'query_laps')
-        self.assertEqual(matcher.match('必修还剩多久').intent, 'query_pit')
 
 
 if __name__ == '__main__':

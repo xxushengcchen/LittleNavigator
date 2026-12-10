@@ -6,7 +6,6 @@ import unittest
 from src import telemetry
 from src.telemetry import IrsdkTelemetry, Snapshot, _NOT_SET
 from src.segment_rules import is_full_split
-from src.telemetry_answers import _class_leader_index, answer
 
 
 class FakeIr:
@@ -26,32 +25,6 @@ def make_irsdk(data):
     tel._sector_key = _NOT_SET
     tel._sector_starts = ()
     return tel, FakeIr(data)
-
-
-class ClassLeaderTests(unittest.TestCase):
-    def test_class_leader_is_same_class(self):
-        # 审计 T02 原始数据：class=[10,20,20]、class_position=[1,1,2]，玩家 idx2。
-        # 旧代码取第一个组别第一（idx0，别的组），正确应是同组 idx1。
-        snap = Snapshot(connected=True, car_idx=2,
-                        car_classes=[10, 20, 20],
-                        car_class_positions=[1, 1, 2])
-        self.assertEqual(_class_leader_index(snap), 1)
-
-    def test_no_class_data_keeps_previous_behaviour(self):
-        snap = Snapshot(connected=True, car_idx=2,
-                        car_class_positions=[1, 2, 3])
-        self.assertEqual(_class_leader_index(snap), 0)
-
-    def test_pace_car_and_self_excluded(self):
-        snap = Snapshot(connected=True, car_idx=0,
-                        car_classes=[20, 20, 20],
-                        car_class_positions=[1, 1, 2],
-                        pace_car_indices=[1])
-        self.assertEqual(_class_leader_index(snap), None)
-
-    def test_unavailable_when_no_class_positions(self):
-        snap = Snapshot(connected=True, car_idx=0)
-        self.assertIsNone(_class_leader_index(snap))
 
 
 class FieldSizeTests(unittest.TestCase):

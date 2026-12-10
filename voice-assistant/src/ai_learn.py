@@ -18,6 +18,7 @@ import re
 import uuid
 from difflib import SequenceMatcher
 
+from .answer_checks import check_numbers
 from .phrase_match import normalize
 from .race_context import ALLOWED_FIELDS
 
@@ -435,22 +436,22 @@ class LearnStore:
             # 说不清是不是动态的，就不能当静态知识存（审计 A05）。
             return "rejected"
         if dynamic is True:
+            if (review_id is not None
+                    and self._find_by_review_id(self._templates_path,
+                                                review_id) is not None):
+                return "template"
             template = record.get("template")
             if not isinstance(template, dict):
                 return "rejected"
             if validate_template(template) is not None:
                 return "rejected"
-            if (review_id is not None
-                    and self._find_by_review_id(self._templates_path,
-                                                review_id) is not None):
-                return "template"          # 同一条确认重复提交：幂等
             self.add_template(question, template, review_id=review_id)
             return "template"
         if dynamic is None:
             # 缺这个字段时保守处理：静态知识可能依赖会过期的数值，
             # 除非明确标记 dynamic=false，否则不入库。
             return "rejected"
-        if not answer.strip():
+        if not answer.strip() or check_numbers(answer, {}, ""):
             return "rejected"
         if (review_id is not None
                 and self._find_by_review_id(self._knowledge_path,

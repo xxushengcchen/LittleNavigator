@@ -14,6 +14,7 @@ import json
 import pathlib
 import tempfile
 import unittest
+import threading
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -436,6 +437,7 @@ def _engine_assistant(root: pathlib.Path):
                     lap_last=83.512, lap_best=83.104, laps_of_fuel=6.2,
                     position=4)
     assistant = Assistant.__new__(Assistant)
+    assistant._ai_request_lock = threading.Lock()
     assistant.cfg = cfg
     assistant.out = io.StringIO()
     assistant.live = {"heard": "", "state": "idle", "answer": "", "error": ""}
@@ -557,11 +559,11 @@ class EngineReviewIdE2ETests(unittest.TestCase):
 
     def test_model_answer_one_ok_two_bad_disables_actual_entry(self):
         assistant = self.assistant
-        payload = {"answer": "油够跑 6.2 圈", "data_used": ["laps_of_fuel"],
+        payload = {"answer": "后方有快车", "data_used": [],
                    "dynamic": False}
         response = {"choices": [{"message": {"content": json.dumps(payload)}}]}
         with patch("src.llm_engine._post_json", return_value=response):
-            rec = assistant.ask_ai("油还够吗", QueryKind.ANALYSIS, None, False)
+            rec = assistant.ask_ai("蓝旗什么意思", QueryKind.UNKNOWN, None, False)
         self.assertTrue(rec["ok"])
         self.assertNotEqual(rec["review_id"], "")
 

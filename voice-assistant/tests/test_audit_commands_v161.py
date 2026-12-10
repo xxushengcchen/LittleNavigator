@@ -22,9 +22,7 @@ def car_engine(tmp_path):
     cfg = make_cfg(tmp_path, cc_enabled=True, verify=False)
     sdk = FakeSdk()
     # Prevent even constructing a real SDK; no device/backend is opened.
-    with patch.dict("sys.modules", {"irsdk": None}), patch(
-        "src.engine.VoicePack.load_many", return_value=fake_pack()
-    ):
+    with patch.dict("sys.modules", {"irsdk": None}):
         assistant = Assistant(cfg, no_play=True, out=io.StringIO())
     assistant.car = CarController(cfg, sdk=sdk, out=io.StringIO())
     assistant.snapshot = lambda: Snapshot(

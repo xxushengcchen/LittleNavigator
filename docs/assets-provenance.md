@@ -60,3 +60,26 @@
 补齐上面四项后，本文件会升级为完整清单，并在
 [ASSETS-LICENSE.md](../ASSETS-LICENSE.md) 与 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)
 中引用具体版本锚点；在此之前，本项目的对外表述保持「来源已声明、授权凭据待补」。
+
+### 本地 TTS（1.6.7 起）
+
+- ZipVoice-Distill int8（Emilia 中英双语）来自 [sherpa-onnx 模型发行页](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models)。预训练权重采用 CC BY-NC，见 [ZipVoice 模型卡](https://huggingface.co/k2-fsa/ZipVoice)。
+- [Vocos ONNX 声码器](https://github.com/k2-fsa/sherpa-onnx/releases/tag/vocoder-models) 来自 sherpa-onnx。原始项目及许可见 [Vocos](https://github.com/gemelo-ai/vocos)。
+- eSpeak NG 数据随上游模型分发。见 [eSpeak NG 源码与许可](https://github.com/espeak-ng/espeak-ng)。
+- tokens.txt 和 lexicon.txt 来自模型压缩包。英文词典来自同一模型发行页，赛车补充词典由本项目下载脚本生成。
+- prompt.wav 和 prompt.txt 由下载脚本从压缩包附带的 test_wavs 初始化。自定义参考音时请使用自己有权使用的录音。
+
+### 双模型（v1.9.0 起）
+
+- `naidou` 沿用现有安装包的本地模型、词表与参考音，保留在 `models/tts/`。
+- `naiwa` 的权重、词表、参考音及参考文本位于 `models/tts/naiwa/`。来源为 [tts-taoyuan-cc0-v1](https://github.com/xxushengcchen/LittleNavigator/releases/tag/tts-taoyuan-cc0-v1) 的 `taoyuan_zipvoice_distill_onnx_v750.zip`。发布附件的 SHA-256 为 `1ec9404d75df31ceef3963f0214a9fd8cc6caefd4321cb3bd096a57498f21c7a`。该 Release 标注训练音色底料来自 OpenFormosa Common Voice zh-TW，许可为 CC0-1.0。ZipVoice 上游模型、声码器、词典和 eSpeak NG 数据各自适用其上游许可。
+
+### 问答等待提示音
+
+| 项目 | 记录 |
+| --- | --- |
+| 仓库文件 | [radio_cue.wav](../voice-assistant/assets/audio/radio_cue.wav) |
+| 来源 | 维护者提供的本机 `f1radio.mp3`，本项目使用其剪辑版 |
+| 制作 | 从原文件剪辑、转码为 24 kHz、16-bit、单声道 PCM WAV。总长 500 ms，按提供的制作记录保留 90 ms 前留白、390 ms 主体和 20 ms 尾留白 |
+| SHA-256 | `10c8146de94e00b9db7e18011cc8c877e7cc2ba8bf898fd634780edcdda6466c` |
+| 分发说明 | 维护者确认可随仓库与官方安装包分发。上游录音的独立开放许可证及权利链尚未登记，素材权利依[素材许可](../ASSETS-LICENSE.md)说明处理 |

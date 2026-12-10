@@ -20,10 +20,10 @@ from src import config
 
 @pytest.fixture
 def service(tmp_path, monkeypatch):
-    monkeypatch.delenv("LITTLE_NAVIGATOR_AI_KEY", raising=False)
+    monkeypatch.setenv("LITTLE_NAVIGATOR_AI_KEY", "synthetic-source-key")
     source = tmp_path / "config.yaml"
     source.write_text(yaml.safe_dump({
-        "ai": {"base_url": "https://saved.example/v1", "api_key": "synthetic-source-key",
+        "ai": {"base_url": "https://saved.example/v1",
                "model": "saved-model", "mode": "analysis_key", "enabled": False},
         "asr": {"num_threads": 3},
         "playback": {"device": "named-output", "volume": 0.4},
@@ -35,7 +35,7 @@ def service(tmp_path, monkeypatch):
     svc.listener = None
     svc.listener_lock = threading.RLock()
     svc.asst = SimpleNamespace(
-        cfg=svc.cfg, picker=SimpleNamespace(cooldown=svc.cfg["voice_pack"]["cooldown"]),
+        cfg=svc.cfg,
         _operation_lock=threading.RLock(), apply_live=Mock(),
         reload_switchables=Mock(return_value={}),
     )
@@ -105,3 +105,21 @@ def test_failed_replace_restores_previously_running_listener(service, monkeypatc
     assert listener.running is True
     service.start_listener.assert_called_once()
     assert list(local.parent.glob(local.name + ".*.tmp")) == []
+
+
+def test_session_keys_are_never_written_and_are_bound_to_provider(service):
+    key = "temporary-test-credential"
+    patch = {"ai": {"api_key": key, "tts": {"adapter": "doubao", "api_key": key}}}
+    assert service.configure(patch)["ok"]
+    assert service.cfg["ai"]["api_key"] == key
+    assert service.cfg["ai"]["tts"]["api_key"] == key
+    local = Path(service.cfg["_local_path"])
+    assert "api_key" not in local.read_text(encoding="utf-8")
+    service.configure({"playback": {"volume": 0.5}})
+    assert service.cfg["ai"]["api_key"] == key
+    assert service.cfg["ai"]["tts"]["api_key"] == key
+    service.configure({"ai": {"base_url": "https://new.example/v1",
+                              "tts": {"adapter": "openai", "base_url": "https://tts.example/v1"}}})
+    assert not service.cfg["ai"]["api_key"]
+    assert not service.cfg["ai"]["tts"]["api_key"]
+    assert "api_key" not in local.read_text(encoding="utf-8")

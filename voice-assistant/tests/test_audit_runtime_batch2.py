@@ -71,9 +71,7 @@ class TmpCase(unittest.TestCase):
     def assistant(self, ai_enabled=False, pack=None, **over):
         cfg = engine_cfg(self.root, ai_enabled)
         cfg["ai"].update(over)
-        with patch("src.engine.VoicePack.load_many",
-                   return_value=pack or empty_pack()):
-            return Assistant(cfg, no_play=True, out=io.StringIO())
+        return Assistant(cfg, no_play=True, out=io.StringIO())
 
 
 def listener_cfg(**ptt) -> dict:
@@ -170,31 +168,18 @@ class R01ListenerDoesNotBlockPollingTests(unittest.TestCase):
 class R03OverlayStaleAnswerTests(TmpCase):
     def test_refusal_does_not_keep_previous_answer(self):
         a = self.assistant(ai_enabled=False)
-        a.matcher = MagicMock()
-        a.matcher.match.return_value = MagicMock(
-            intent=None, score=0.1, phrase="", margin=0.0,
-            reason="未命中", ranked=[])
         a.live.update({"state": "answer", "answer": "上一题：油量20L",
                        "error": ""})
-        rec = a.ask("今天天气不错", source="keyboard")
+        rec = a.ask("为什么给我黑旗", source="keyboard")
         self.assertFalse(rec["ok"])
         self.assertNotEqual(a.live["answer"], "上一题：油量20L")
         self.assertNotEqual(a.live["state"], "thinking")
 
     def test_fixed_feedback_updates_live_answer(self):
-        tmp_wav = self.root / "x.wav"
-        tmp_wav.write_bytes(b"RIFF")
-        pack = empty_pack()
-        variant = SimpleNamespace(text="换胎已设置")
-        pack.has.side_effect = lambda mid: True
-        pack.variants = {"AST_CC_TYRE": [variant]}
-        pack.texts.return_value = ["换胎已设置"]
-        pack.path_of.return_value = tmp_wav
-        a = self.assistant(ai_enabled=False, pack=pack)
-        a.player.play = MagicMock(return_value=0.0)
+        a = self.assistant(ai_enabled=False)
         a.live.update({"state": "answer", "answer": "上一题：油量20L"})
-        a._say("AST_CC_TYRE")
-        self.assertEqual(a.live["answer"], "换胎已设置")
+        a._speak_text("已设置换胎。")
+        self.assertEqual(a.live["answer"], "已设置换胎。")
 
 
 # ---------------------------------------------------------------- R04
@@ -320,7 +305,7 @@ class R07CliAiFollowupTests(unittest.TestCase):
                 calls["judge"].append((text, candidates))
                 return "query_fuel"
 
-            def ask_ai(self, text, kind, intent, rule_ok, **kw):
+            def ask_ai(self, text, kind, intent=None, rule_ok=False, **kw):
                 calls["ask_ai"].append((text, kw.get("source")))
                 return {"ok": True, "reason": "AI"}
 
@@ -328,9 +313,8 @@ class R07CliAiFollowupTests(unittest.TestCase):
 
     def _run_wav(self, asst, wav="x.wav"):
         cfg = {"telemetry": {"provider": "sim"}, "ptt": {},
-               "asr": {"models_dir": "m"},
-               "ai": {"analysis_key": {"vk": 0x5B}}}
-        args = SimpleNamespace(sim=False, no_play=False, pack=None,
+               "asr": {"models_dir": "m"}, "ai": {}}
+        args = SimpleNamespace(sim=False, no_play=False,
                                config=None, model=None, device=None,
                                list_devices=False, selftest=0.0,
                                wav=wav)
@@ -353,10 +337,14 @@ class R07CliAiFollowupTests(unittest.TestCase):
             def stop(self):
                 pass
 
+        fake_asr_mod = types.ModuleType("tools.asr_models")
+        fake_asr_mod.load = lambda *a, **k: fake_asr
+        fake_audio_mod = types.ModuleType("tools.audio_io")
+        fake_audio_mod.read_wav = lambda *a, **k: (np.zeros(16000, dtype=np.float32), 16000)
+
         with patch.object(voice_app.cfg_mod, "load", return_value=cfg), \
-             patch("tools.asr_models.load", return_value=fake_asr), \
-             patch("tools.audio_io.read_wav",
-                   return_value=(np.zeros(16000, dtype=np.float32), 16000)), \
+             patch.dict(sys.modules, {"tools.asr_models": fake_asr_mod,
+                                      "tools.audio_io": fake_audio_mod}), \
              patch.object(voice_app, "PttListener", FakeListener), \
              patch("src.voice_app.time.sleep",
                    side_effect=KeyboardInterrupt), \
@@ -367,27 +355,11 @@ class R07CliAiFollowupTests(unittest.TestCase):
 
     def test_ai_eligible_wav_question_continues_to_ask_ai(self):
         asst, calls = self._fake_asst(
-            {"ok": False, "ai_eligible": True, "intent": None,
+            {"ok": False, "ai_eligible": True,
              "kind": "analysis", "reason": "需要分析"})
         self._run_wav(asst)
         self.assertEqual(len(calls["ask_ai"]), 1,
-                         "CLI 丢弃了 ai_eligible，all 档会无声结束")
-
-    def test_disambiguation_request_is_judged_and_reasked(self):
-        asst, calls = self._fake_asst(
-            {"ok": False, "ai_disambiguate": {"candidates": [{"intent": "a"}]},
-             "kind": "known", "intent": None})
-        self._run_wav(asst)
-        self.assertEqual(len(calls["judge"]), 1)
-        self.assertTrue(any(kw.get("forced_intent") == "query_fuel"
-                            for _, kw in calls["ask"]),
-                        "仲裁结果没有回填给规则层")
-
-    def test_cli_listener_receives_analysis_key(self):
-        asst, _ = self._fake_asst({"ok": True, "kind": "known"})
-        captured = self._run_wav(asst, wav=None)
-        self.assertEqual(captured.get("analysis_vk"), 0x5B,
-                         "CLI listener 没拿到分析键，分析提问走成普通 PTT")
+                         "CLI 丢弃了 ai_eligible，问答会无声结束")
 
 
 # ---------------------------------------------------------------- R08
@@ -548,6 +520,7 @@ class R12WinsoundFallbackTests(unittest.TestCase):
             fake_ws = FakeWinsound()
             player._sd = None
             player._winsound = fake_ws
+            player.enabled = True
             started = threading.Event()
             with patch("src.player.time.sleep") as sleep:
                 player.play_many([p1, p2], gap_ms=60,
@@ -586,13 +559,16 @@ class R14SelftestDeviceAndFormatTests(unittest.TestCase):
             def wait():
                 pass
 
+        fake_asr_mod = types.ModuleType("tools.asr_models")
+        fake_asr_mod.load = lambda *a, **k: asr
         with patch.object(voice_app.cfg_mod, "load", return_value=cfg), \
              patch("src.listener.check_input_device",
                    side_effect=lambda d: probe_calls.append(d)), \
              patch("src.listener.input_format",
                    return_value=(48000, 1)), \
-             patch("tools.asr_models.load", return_value=asr), \
-             patch.dict(sys.modules, {"sounddevice": FakeSd()}), \
+             patch("src.listener._sd", FakeSd()), \
+             patch.dict(sys.modules, {"sounddevice": FakeSd(),
+                                      "tools.asr_models": fake_asr_mod}), \
              patch("builtins.print"):
             rc = voice_app.main(["--selftest", "0.1"])
         self.assertEqual(rc, 0)

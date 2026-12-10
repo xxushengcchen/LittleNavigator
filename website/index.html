@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-Hans" data-type="software">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <meta name="description" content="小小领航员是面向 Windows 的 iRacing 中文语音工程师。体验本地语音、车队无线电和模拟比赛控制台。">
+  <meta property="og:title" content="小小领航员 · iRacing 中文语音工程师">
+  <meta property="og:description" content="按住说话键，用中文询问赛况或发出进站指令。">
+  <meta property="og:image" content="assets/logos/icon-source.png">
+  <title>小小领航员 · iRacing 中文语音工程师</title>
+  <link rel="icon" href="assets/logos/avatar.png" type="image/png" sizes="96x96">
+  <link rel="preload" href="fonts/SpaceGrotesk-Latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles/tokens.css">
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="styles/base.css">
+  <link rel="stylesheet" href="styles/website.css">
+  <script src="scripts/theme.js"></script>
+  <script defer src="scripts/website.js"></script>
+</head>
+<body class="site">
+  <header class="site-header nav">
+    <div class="wrap site-nav">
+      <a class="skip-link" href="#main">跳到主要内容</a>
+      <a href="#top" class="brand"><img src="assets/logos/avatar.png" alt="" width="33" height="33" fetchpriority="high"><span>小小领航员</span></a>
+      <nav aria-label="官网导航" class="desktop-nav">
+        <a href="#capabilities">核心能力</a><a href="#radio">语音与无线电</a><a href="#download">下载安装</a><a href="#guide">使用指南</a><a href="#partners">致谢与赞助</a>
+      </nav>
+      <div class="site-tools">
+        <div class="site-theme"><label for="site-theme">主题</label><select id="site-theme" data-theme-picker><option value="system">跟随系统</option><option value="light">日间</option><option value="dark">夜间</option></select></div>
+        <a class="site-github" href="https://github.com/xxushengcchen/LittleNavigator">GitHub</a>
+        <a class="button primary desktop-download" href="#download">下载安装包</a>
+        <button type="button" id="site-menu" aria-label="打开官网菜单" aria-haspopup="dialog" aria-expanded="false"><svg class="icon" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><use href="assets/icons/ui.svg#menu"></use></svg></button>
+      </div>
+    </div>
+  </header>
+  <main id="main" tabindex="-1">
+    <section class="site-hero" id="top" data-enter aria-labelledby="hero-title">
+      <div class="wrap">
+        <div class="hero-grid">
+          <div class="hero-copy">
+            <h1 id="hero-title"><span lang="en">iRacing</span><br>中文语音工程师</h1>
+            <p>按住说话键，用中文查询油量、圈速与官方分段，或发出进站指令。语音识别和车队播报在本机运行。</p>
+            <div class="site-actions"><a class="button primary" href="#download">下载 Windows 安装包</a><a class="button" href="#scene-demo">体验控制台 <span aria-hidden="true">↗</span></a></div>
+          </div>
+          <div class="hero-spec">
+            <div class="spec-heading"><span lang="en">LittleNavigator</span><span class="mono">v1.9.0</span></div>
+            <dl class="spec-list"><div><dt>系统</dt><dd>Windows 10 2004+ / 11 x64</dd></div><div><dt>离线语音</dt><dd>SenseVoice + ZipVoice INT8</dd></div><div><dt>进站服务</dt><dd>本地词表 · 执行读回</dd></div><div><dt>源码许可</dt><dd>MIT</dd></div></dl>
+          </div>
+        </div>
+        <div class="app-frame" id="scene-demo" data-visual role="group" aria-label="Team Radio 场景演示">
+          <div class="console-head"><span class="signal mono" lang="en"><i class="dot live"></i>TEAM RADIO / CH 01</span><span class="meta">模拟场景</span></div>
+          <div class="console-content">
+            <div class="scenes" role="group" aria-label="选择无线电场景">
+              <button type="button" data-scene="sector" aria-pressed="false">赛段损失分析</button>
+              <button type="button" data-scene="fuel" aria-pressed="true">油量续航询问</button>
+              <button type="button" data-scene="pit" aria-pressed="false">语音取消换胎</button>
+              <button type="button" data-scene="radio" aria-pressed="false">主动赛事无线电</button>
+            </div>
+            <div class="console-answer" id="scenario-result" aria-live="polite"><div><p id="scene-question" class="meta">车手 · 油还够跑完吗？</p><p id="scene-answer">按当前油耗估算还能跑约 13 圈。完赛所需圈数还不确定。</p><span id="scene-route" class="meta mono">AI 工程师 · 参考当前油耗</span></div><dl class="scene-telemetry"><dt id="scene-label">当前油量</dt><dd id="scene-value">18.4 <small>L</small></dd><dt id="scene-context">平均油耗</dt><dd id="scene-detail">1.42 <small>L / 圈</small></dd></dl></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="site-section workflow" id="capabilities" aria-labelledby="workflow-title">
+      <div class="wrap">
+        <h2 id="workflow-title">从说话键到耳机</h2>
+        <div class="workflow-layout">
+          <p class="workflow-num"><strong>60</strong><span>Hz<span class="sr-only"> 遥测采样率</span></span></p>
+          <ol class="signal-flow" data-visual aria-label="语音信号处理链路">
+            <li><b>PTT 说话键</b><span>键盘、鼠标侧键或方向盘</span></li>
+            <li><b>SenseVoice</b><span>本地离线中文识别</span></li>
+            <li class="branch"><div><b>AI 工程师</b><span>按需联网 · 实时遥测与事实校验</span></div><div><b>进站词表</b><span>完全本地 · 只执行明确口令</span></div></li>
+            <li><b>ZipVoice + Team Radio</b><span>本地流式合成 · 可选无线电音效</span></li>
+            <li><b>耳机与可选 Overlay</b><span>播报、状态和问答读回</span></li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <section class="site-section radio-showcase" id="radio" aria-labelledby="radio-feature-title">
+      <div class="wrap">
+        <h2 id="radio-feature-title">车队无线电</h2>
+        <div class="feature-split">
+          <div>
+            <h3>开口后，先听到回应</h3>
+            <p>本地 ZipVoice-Distill INT8 使用桃园女声，分块合成并播放。识别提问时并行播放 500 ms 过渡提示音。</p>
+            <p>可选 Team Radio 音效。主动播报覆盖就位、邻车距离趋势、半程和方格旗。</p>
+          </div>
+          <div class="radio-demo" id="radio-demo" data-visual>
+            <div class="console-head"><span class="mono" lang="en">TEAM RADIO / MONITOR</span><span id="radio-filter" class="meta" role="status">无线电频段</span></div>
+            <div class="site-wave" aria-hidden="true"><i style="--h:10%"></i><i style="--h:16%"></i><i style="--h:15%"></i><i style="--h:15%"></i><i style="--h:13%"></i><i style="--h:10%"></i><i style="--h:24%"></i><i style="--h:23%"></i><i style="--h:33%"></i><i style="--h:47%"></i><i style="--h:16%"></i><i style="--h:46%"></i><i style="--h:21%"></i><i style="--h:16%"></i><i style="--h:20%"></i><i style="--h:16%"></i><i style="--h:60%"></i><i style="--h:35%"></i><i style="--h:63%"></i><i style="--h:67%"></i><i style="--h:25%"></i><i style="--h:47%"></i><i style="--h:14%"></i><i style="--h:22%"></i><i style="--h:44%"></i><i style="--h:31%"></i><i style="--h:88%"></i><i style="--h:32%"></i><i style="--h:75%"></i><i style="--h:57%"></i><i style="--h:25%"></i><i style="--h:22%"></i><i style="--h:13%"></i><i style="--h:47%"></i><i style="--h:55%"></i><i style="--h:43%"></i><i style="--h:85%"></i><i style="--h:19%"></i><i style="--h:59%"></i><i style="--h:32%"></i><i style="--h:15%"></i><i style="--h:23%"></i><i style="--h:12%"></i><i style="--h:53%"></i><i style="--h:43%"></i><i style="--h:39%"></i><i style="--h:53%"></i><i style="--h:10%"></i><i style="--h:28%"></i><i style="--h:13%"></i><i style="--h:14%"></i><i style="--h:24%"></i><i style="--h:11%"></i><i style="--h:29%"></i><i style="--h:18%"></i><i style="--h:17%"></i><i style="--h:14%"></i><i style="--h:10%"></i></div>
+            <div class="radio-mode" role="group" aria-label="波形信号模式"><button type="button" data-audio="dry" aria-pressed="false">原声波形</button><button type="button" data-audio="radio" aria-pressed="true">无线电波形</button></div>
+          </div>
+        </div>
+        <dl class="radio-timing"><div><dt>就位</dt><dd>发车前问候</dd></div><div><dt>邻车趋势</dt><dd>接近与拉开</dd></div><div><dt>半程</dt><dd>场上进度</dd></div><div><dt>方格旗</dt><dd>完赛提示</dd></div></dl>
+      </div>
+    </section>
+
+    <section class="site-section race-work" aria-labelledby="race-work-title">
+      <div class="wrap">
+        <h2 id="race-work-title">比赛中的三个读回</h2>
+        <article class="editorial-row">
+          <div><h3>按官方分段比较</h3><p>问某个分段与前车的时间差。系统将 60 Hz 位置数据对齐到 iRacing 官方分段。</p></div>
+          <div class="sector-sample" data-visual><p class="meta">模拟分段读数</p><dl class="sector-readout"><div><dt>S1</dt><dd>+0.08 <small>s</small></dd></div><div><dt>S2</dt><dd>+0.31 <small>s</small></dd></div><div><dt>S3</dt><dd>−0.04 <small>s</small></dd></div></dl></div>
+        </article>
+        <article class="editorial-row">
+          <div><h3>语音进站，逐项确认</h3><p>换胎、整数升加油、快修和挡风清洁由本地词表处理。执行后读取游戏 <code>PitSvFlags</code>。小数油量需要车手指定整数。</p></div>
+          <div class="feature-readback" role="group" aria-label="模拟读回的四轮换胎状态"><div><b>FL</b><span>左前 · 已取消</span></div><div><b>FR</b><span>右前 · 已取消</span></div><div><b>RL</b><span>左后 · 已取消</span></div><div><b>RR</b><span>右后 · 已取消</span></div></div>
+        </article>
+        <article class="editorial-row">
+          <div><h3>游戏内 Overlay</h3><p>无边框置顶窗口默认点击穿透。可手动选择四角、调整透明度，或自由拖动和缩放。</p><div class="row"><kbd>Ctrl+Alt+O</kbd><span class="meta">显隐</span><kbd>Ctrl+Alt+L</kbd><span class="meta">布局</span></div></div>
+          <div class="feature-overlay"><div class="mono">TEAM RADIO</div><p>四轮换胎已取消。其他进站项目不变。</p></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="site-section install" id="download" aria-labelledby="install-title">
+      <div class="wrap">
+        <h2 id="install-title">安装与校验</h2>
+        <div class="install-grid">
+          <ol class="start-steps">
+            <li><div><b>下载安装包</b><p>Windows 10 2004+ / Windows 11 x64。运行以 <code>Setup-x64.exe</code> 结尾的文件，无需安装 Python。</p></div></li>
+            <li><div><b>绑定说话键</b><p>在「语音输入」选麦克风，采集键盘或方向盘按钮，再开启监听。</p></div></li>
+            <li><div><b>在比赛中按住说话</b><p>如需常规遥测问答，在「AI 工程师」接入模型。进入 iRacing 后按住已绑定的按键提问。</p></div></li>
+          </ol>
+          <div class="download-panel">
+            <h3>Windows 安装包</h3>
+            <p>安装包未进行代码签名。在下载目录运行命令，再和同一发布页的 <code>SHA256SUMS.txt</code> 核对。</p>
+            <pre><code id="hash-command">Get-FileHash -Path '.\LittleNavigator-*-Setup-x64.exe' -Algorithm SHA256</code></pre>
+            <div class="site-actions"><a class="button primary" href="https://github.com/xxushengcchen/LittleNavigator/releases/latest">打开 GitHub 发布页 <span aria-hidden="true">↗</span></a><button id="copy-sha" type="button">复制校验命令</button></div>
+            <p id="copy-status" class="meta" role="status"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="site-section guide" id="guide" aria-labelledby="guide-title">
+      <div class="wrap">
+        <h2 id="guide-title">使用指南</h2>
+        <div class="guide-grid">
+          <div class="release-notes"><div class="section-heading"><h3>版本记录</h3><a href="guide.html">查看使用指南 ↗</a></div>
+            <article><h4 class="mono"><a href="guide.html#v1-9-0">v1.9.0</a></h4><p>内置 naidou 与 naiwa 两款离线播报模型。语音播报页支持先试听再保存，软件八页和官网采用统一视觉规范。</p></article>
+            <article><h4 class="mono"><a href="guide.html#v1-7-0">v1.7.0</a></h4><p>主动赛事无线电支持关闭。HTTPS 断链可在原截止时间内重试，赛事校验保留诚实的不确定回答，ZipVoice 改进口语化单位。</p></article>
+            <article><h4 class="mono"><a href="guide.html#v1-6-7">v1.6.7</a></h4><p>本地分块播报、参考音与 Team Radio 共用语音链路。新增四类主动播报、500 ms 提示音和赛后手动采纳模板。</p></article>
+          </div>
+          <div class="faq"><h3>常见问题</h3>
+            <details name="faq"><summary>没配 AI 能做什么？</summary><p>本地识别、离线播报、启用后的语音进站和本地主动赛事话术仍可用。常规遥测问答需要配置并启用 AI 工程师。</p></details>
+            <details name="faq"><summary>为什么加满时还要指定整数升？</summary><p>iRacing 接收 1–120 的整数升指令。算得 20.3 升时，助理会报出估算值，等车手明确说「加 20 升」或「加 21 升」。</p></details>
+            <details name="faq"><summary>怎样关闭主动赛事无线电？</summary><p>在用户覆盖文件 <code>config.local.yaml</code> 将 <code>proactive_radio.enabled</code> 设为 <code>false</code>，然后重启。按键提问仍可使用。</p></details>
+            <details name="faq"><summary>与 iRacing 官方有什么关系？</summary><p>这是独立的中文社区项目，与 iRacing 官方无关。iRacing 及相关标识归各自权利人。</p></details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="site-section partners" id="partners" aria-labelledby="partners-title">
+      <div class="wrap">
+        <h2 id="partners-title">致谢与赞助</h2>
+        <div class="livery-heading"><span lang="en" class="mono">LIVERY PARTNERS</span><span>个人赞助 <strong>@oo</strong></span></div>
+        <div class="livery-strip"><div class="plaque"><img src="assets/sponsors/moondrop-racing.png" data-logo-light="assets/sponsors/moondrop-racing.png" data-logo-dark="assets/sponsors/moondrop-racing-dark.png" alt="MoonDrop Racing" width="400" height="124" loading="lazy" decoding="async"></div><div class="plaque"><img src="assets/sponsors/ifp-wargame.png" data-logo-light="assets/sponsors/ifp-wargame.png" data-logo-dark="assets/sponsors/ifp-wargame-dark.png" alt="IFP Wargame" width="320" height="112" loading="lazy" decoding="async"></div><div class="plaque drag-plaque"><img src="assets/sponsors/drag-on-xtt.png" alt="Drag-On XTT Racing" width="560" height="240" loading="lazy" decoding="async"></div></div>
+        <details class="moondrop-marks" open><summary>查看 MoonDrop 系列标识</summary><div class="marks-grid"><div class="plaque"><img src="assets/sponsors/moondrop.png" data-logo-light="assets/sponsors/moondrop.png" data-logo-dark="assets/sponsors/moondrop-dark.png" alt="MoonDrop 横向字标" width="360" height="112" loading="lazy" decoding="async"></div><div class="plaque"><img src="assets/sponsors/moondrop-signature.png" data-logo-light="assets/sponsors/moondrop-signature.png" data-logo-dark="assets/sponsors/moondrop-signature-dark.png" alt="MoonDrop 签名字标" width="400" height="132" loading="lazy" decoding="async"></div><div class="plaque"><img src="assets/sponsors/moondrop-headphones.png" alt="MoonDrop 耳机人物标" width="360" height="180" loading="lazy" decoding="async"></div><div class="plaque"><img src="assets/sponsors/moondrop-symbol.png" data-logo-light="assets/sponsors/moondrop-symbol.png" data-logo-dark="assets/sponsors/moondrop-symbol-dark.png" alt="MoonDrop 品牌符号" width="240" height="224" loading="lazy" decoding="async"></div></div></details>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer closing">
+    <div class="wrap footer-grid">
+      <div class="footer-brand"><img class="brand-avatar" src="assets/logos/icon-source.png" alt="小小领航员原角色图标" width="42" height="42" loading="lazy"><div><b>小小领航员</b><p class="meta">项目源代码采用 MIT 许可。</p></div></div>
+      <nav aria-label="项目链接"><a href="https://github.com/xxushengcchen/LittleNavigator">GitHub</a><a href="https://github.com/xxushengcchen/LittleNavigator/issues">反馈问题</a><a href="guide.html">文档</a><a href="guide.html#versions">版本说明</a></nav>
+      <p class="meta">本项目与 iRacing 官方无关。项目素材及合作伙伴标识的版权与商标权归各自权利人。</p>
+    </div>
+  </footer>
+  <dialog id="site-nav-dialog" aria-labelledby="site-menu-title">
+    <div class="menu-head"><h2 id="site-menu-title">官网导航</h2><button type="button" id="site-menu-close" aria-label="关闭官网菜单">关闭</button></div>
+    <nav aria-label="移动端官网导航"><a href="#capabilities">核心能力</a><a href="#radio">语音与无线电</a><a href="#download">下载安装</a><a href="#guide">使用指南</a><a href="#partners">致谢与赞助</a><a href="https://github.com/xxushengcchen/LittleNavigator">GitHub</a></nav>
+  </dialog>
+</body>
+</html>
