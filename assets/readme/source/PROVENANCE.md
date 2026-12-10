@@ -12,7 +12,7 @@ IFP 输入为实心白底，使用 imagegen 的图片编辑模式去底，设置
 Edit target: the attached original IFP Wargame logo. Background-extraction only: remove the solid white background and make it genuinely transparent alpha, including white background visible inside letter counters. Preserve the existing black and gray printed logo artwork as faithfully as possible: exact italic letter shapes, wording, placement, proportions, existing small gray details and the tiny Chinese tagline. Do not redraw, redesign, restyle, add any elements, add a shadow, add an outline, invent text, or change the brand. Transparent background, no checkerboard baked into the image. This is a faithful cutout of the supplied original, not a new logo.
 ```
 
-展示 PNG 使用 Playwright/Edge 从自包含 SVG 导出，设置 `omitBackground: true`。透明度检查与主题预览结果保存在 docs/homepage-redesign；所有展示 PNG 均含透明像素，四角 alpha 为 0。
+展示 PNG 使用 Playwright/Edge 从自包含 SVG 导出，设置 `omitBackground: true`。所有展示 PNG 均含透明像素，四角 alpha 为 0。
 
 ## 车队新图去底
 

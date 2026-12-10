@@ -21,7 +21,7 @@
 - ZipVoice-Distill 模型及参考音频来源见 [本地 TTS 资产清单](docs/assets-provenance.md)。模型权重受上游 CC BY-NC 许可约束。
 - 本地识别使用 SenseVoice 模型，由 sherpa-onnx 运行；模型分发、训练和商业使用须遵循模型提供方许可。
 - pywebview、pythonnet、Microsoft WebView2、PySDL2/SDL2、拼音/繁简转换等依赖保留各自许可证。
-- 界面字体 Space Grotesk、Inter、JetBrains Mono 与兼容资源 Public Sans 以 SIL Open Font License 1.1 分发。安装包和静态官网各自保留所用字体对应的许可文件。
+- 界面字体 Space Grotesk、Inter、JetBrains Mono 以 SIL Open Font License 1.1 分发。安装包和静态官网各自保留所用字体对应的许可文件。
 
 完整清单与来源见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；随包模型与音频的版本指纹、来源声明以及仍待补的授权凭据，见 [docs/assets-provenance.md](docs/assets-provenance.md)。
 
