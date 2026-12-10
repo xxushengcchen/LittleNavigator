@@ -524,3 +524,18 @@ class BackgroundRadioTests(unittest.TestCase):
         with patch("src.llm_engine._post_json") as post:
             self.assertIsNone(client.race_radio("halfway", {"now": {}}, cancelled=lambda: True))
         post.assert_not_called()
+
+
+def test_extract_template_accepts_json_fences_but_still_rejects_invalid_rules():
+    payload = {"params": ["fuel_level"], "rules": [{"when": "true", "say": "油量{fuel_level}升"}]}
+    fence = chr(96) * 3
+    client = LlmClient("https://api.deepseek.com/v1", "k", "deepseek-chat")
+    raw = json.dumps(payload, ensure_ascii=False)
+    for reply in (raw, f"{fence}json\n{raw}\n{fence}", f" {fence}JSON\r\n{raw}\r\n{fence} "):
+        with patch.object(client, "_background_text", return_value=reply):
+            assert client.extract_template("还有多少油？", "还有十升。", {}) == payload
+    invalid = json.dumps({"params": ["made_up"], "rules": payload["rules"]})
+    for reply in (f"{fence}json\n{invalid}\n{fence}",
+                  f"{fence}json\n{raw}\n{fence}\nExplanation"):
+        with patch.object(client, "_background_text", return_value=reply):
+            assert client.extract_template("还有多少油？", "还有十升。", {}) is None

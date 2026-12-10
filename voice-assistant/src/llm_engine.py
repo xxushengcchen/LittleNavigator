@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import urllib.error
@@ -337,8 +338,11 @@ class LlmClient:
             max_tokens=300, timeout_s=self.timeout_s, cancelled=cancelled)
         if raw is None:
             return None
+        raw = raw.strip()
+        fence = re.fullmatch(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n[ \t]*```", raw,
+                             flags=re.IGNORECASE | re.DOTALL)
         try:
-            template = json.loads(raw)
+            template = json.loads(fence[1] if fence else raw)
         except ValueError:
             return None
         return (template if isinstance(template, dict)

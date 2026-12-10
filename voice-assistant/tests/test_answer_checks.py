@@ -337,3 +337,33 @@ def test_pronoun_two_referents_does_not_disable_numerical_validation():
     assert check_numbers("上一圈2分23.0秒，最快圈也是2分23.0秒，两者一样。", ctx, "") is None
     assert check_numbers("两者一样，都是两圈。", ctx, "") is not None
     assert check_numbers("两者一样，上一圈是2分24.0秒。", ctx, "") is not None
+
+
+def test_race_conclusions_respect_scope_of_questions_conditions_and_uncertainty():
+    from src.answer_checks import check_race_conclusions
+
+    ctx = {"now": {}, "derived": {}}
+    for honest in (
+        "缺少剩余圈数，无法判断油量够用。",
+        "无法确认车况正常。",
+        "不能确认现在的发动机正常。",
+        "不能推断这辆车车况正常。",
+        "没有证据能说明车况正常。",
+        "不是说车况正常。",
+        "不确定车况没问题。",
+        "油量可能够用。",
+        "如果油量够用，车况正常时可以继续观察。",
+        "若车况正常，可继续观察。",
+        "车况正常与否，目前无法判断。",
+        "目前油量够用，还是得再确认？",
+        "车况正常吗",
+    ):
+        assert check_race_conclusions(honest, ctx, "") is None, honest
+    for asserted in (
+        "剩余圈数读不到，但油量肯定够用。",
+        "没看到数据，不过车况没问题。",
+        "无法判断油量够用；但整车正常。",
+        "车况正常！",
+        "当前油量足够完赛。",
+    ):
+        assert check_race_conclusions(asserted, ctx, "") is not None, asserted

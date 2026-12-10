@@ -68,3 +68,13 @@
 - eSpeak NG 数据随上游模型分发。见 [eSpeak NG 源码与许可](https://github.com/espeak-ng/espeak-ng)。
 - tokens.txt 和 lexicon.txt 来自模型压缩包。英文词典来自同一模型发行页，赛车补充词典由本项目下载脚本生成。
 - prompt.wav 和 prompt.txt 由下载脚本从压缩包附带的 test_wavs 初始化。自定义参考音时请使用自己有权使用的录音。
+
+### 问答等待提示音
+
+| 项目 | 记录 |
+| --- | --- |
+| 仓库文件 | [radio_cue.wav](../voice-assistant/assets/audio/radio_cue.wav) |
+| 来源 | 维护者提供的本机 `f1radio.mp3`，本项目使用其剪辑版 |
+| 制作 | 从原文件剪辑、转码为 24 kHz、16-bit、单声道 PCM WAV。总长 500 ms，按提供的制作记录保留 90 ms 前留白、390 ms 主体和 20 ms 尾留白 |
+| SHA-256 | `10c8146de94e00b9db7e18011cc8c877e7cc2ba8bf898fd634780edcdda6466c` |
+| 分发说明 | 维护者确认可随仓库与官方安装包分发。上游录音的独立开放许可证及权利链尚未登记，素材权利依[素材许可](../ASSETS-LICENSE.md)说明处理 |

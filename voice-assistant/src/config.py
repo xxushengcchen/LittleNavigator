@@ -114,6 +114,7 @@ DEFAULTS: dict[str, Any] = {
         "qa_log": "./logs/qa.jsonl",
         "miss_log": "./logs/intent_miss.jsonl",
     },
+    "proactive_radio": {"enabled": True},
     # 语音改车：通过 iRacing 广播消息操作进站服务勾选（默认关闭，纯本地确定性词表）。
     "car_control": {
         "enabled": False,
@@ -348,6 +349,8 @@ def validate(cfg: dict) -> None:
         if value is not None and (isinstance(value, bool) or not isinstance(value, (int, str))
                                   or (isinstance(value, int) and value < 0)):
             raise ValueError(f"{section}.{key} 必须为设备名、非负序号或 null")
+    if not isinstance(cfg["proactive_radio"].get("enabled"), bool):
+        raise ValueError("proactive_radio.enabled 必须为布尔值")
     _validate_car_control(cfg)
     _validate_overlay(cfg)
     _validate_ai(cfg)

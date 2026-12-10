@@ -239,3 +239,48 @@ def test_ptt_listener_holds_foreground_through_asr_callback():
         listener.stop()
     assert not blocked.is_set()
     assert listener.stats["errors"] == 0
+
+
+def test_config_toggle_stops_only_background_radio():
+    frame = snap()
+    assistant = SimpleNamespace(
+        cfg={"proactive_radio": {"enabled": False}}, busy=False, out=None,
+        ai=None, tts=None, sampler=Mock(), _ai_request_lock=threading.Lock(),
+        player=SimpleNamespace(foreground_streaming=False, stop=Mock()))
+    assistant.sampler.read.return_value = frame
+    radio = ProactiveRadio(assistant)
+    try:
+        radio._broadcast(RadioEvent("ready", frame), threading.Event())
+        assistant.sampler.read.assert_not_called()
+        assert not radio.foreground_busy()
+        release = radio.enter_foreground()
+        assert radio.foreground_busy()
+        release()
+        assert not radio.foreground_busy()
+
+        assistant.cfg = {"proactive_radio": {"enabled": True}}
+        started = queue.Queue()
+
+        def broadcast(event, stop):
+            started.put(stop)
+            stop.wait(1)
+
+        radio._broadcast = broadcast
+        with radio._condition:
+            radio._queue.append((RadioEvent("halfway", frame), time.monotonic() + 1))
+            radio._condition.notify()
+        stop = started.get(timeout=.75)
+        assistant.cfg = {"proactive_radio": {"enabled": False}}
+        assert stop.wait(.75)
+        assistant.player.stop.assert_not_called()
+    finally:
+        radio.close()
+
+
+def test_proactive_radio_config_defaults_true_and_validates_boolean():
+    from src.config import compose
+
+    assert compose({})["proactive_radio"]["enabled"] is True
+    assert compose({"proactive_radio": {"enabled": False}})["proactive_radio"]["enabled"] is False
+    with pytest.raises(ValueError, match=r"proactive_radio\.enabled"):
+        compose({"proactive_radio": {"enabled": "false"}})

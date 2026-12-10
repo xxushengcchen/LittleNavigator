@@ -4,7 +4,7 @@
 
 Windows 10 2004+ / Windows 11 x64 · 离线语音合成免 API Key · [MIT 开源许可](LICENSE)
 
-> **当前正式版 v1.6.6。** 本分支起项目源代码已恢复采用 [MIT License](LICENSE) 开源授权（变更记录见 [LICENSE-CHANGE.md](LICENSE-CHANGE.md)）。
+> **当前源码版本 v1.7.0。** 项目源代码采用 [MIT License](LICENSE) 开源授权（变更记录见 [LICENSE-CHANGE.md](LICENSE-CHANGE.md)）。
 
 [⬇️ 下载最新版](https://github.com/xxushengcchen/LittleNavigator/releases/latest) · [完整使用指南](docs/guide/user-guide.md) · [三步开始使用](#三步开始使用) · [反馈问题](https://github.com/xxushengcchen/LittleNavigator/issues)
 
@@ -15,7 +15,7 @@ Windows 10 2004+ / Windows 11 x64 · 离线语音合成免 API Key · [MIT 开�
 - **少找一次黑框。** 油量、剩余时间、名次、圈速、前后车距离，用中文问、中文答。
 - **赛段损失也能问。** 哪一段慢、跟前车分段差多少，按官方分段报时间差。
 - **本地语音识别与播报。** SenseVoice 识别提问，ZipVoice-Distill 合成语音。常规遥测问答由配置后的 AI 工程师处理。
-- **按需启用。** AI 工程师、游戏内 Overlay 和语音进站控制默认关闭。
+- **按需启用。** AI 工程师、游戏内 Overlay 和语音进站控制默认关闭。主动赛事无线电默认开启，可在配置中关闭。
 
 ## 三步开始使用
 
@@ -23,7 +23,7 @@ Windows 10 2004+ / Windows 11 x64 · 离线语音合成免 API Key · [MIT 开�
 2. 打开软件，在「语音输入」里选麦克风、采集键盘或方向盘上的说话键，然后开启监听。
 3. 在「AI 工程师」中配置模型并启用。进 iRacing 后按住绑定键说「还剩多少时间」，松开等回答。
 
-更新内容与升级说明见 [v1.6.6 版本说明](docs/releases/v1.6.6.md)。
+更新内容见 [v1.7.0 版本说明](docs/releases/v1.7.0.md) 和 [v1.6.7 版本说明](docs/releases/v1.6.7.md)。
 
 ## 可以这样问
 
@@ -39,7 +39,7 @@ Windows 10 2004+ / Windows 11 x64 · 离线语音合成免 API Key · [MIT 开�
 
 一次只问一个具体项目。全场第一名、赛道前后车、自己的车是三个不同对象；普通圈速问题默认读上一完整圈。赛段只到官方分段级，整份分段清单（「全部分段」「上一圈分段用时」）不会逐段念，但可以问具体某一段。
 
-![v1.6.6 比赛控制台：最近回答、连接状态、核心遥测与进站服务读回。截图中的遥测为模拟数据。](docs/ui-preview/v1.5.0/dashboard.png)
+![比赛控制台：最近回答、连接状态、核心遥测与进站服务读回。截图中的遥测为模拟数据。](docs/ui-preview/v1.5.0/dashboard.png)
 
 上图为真实软件界面，遥测使用明确标记的模拟数据。
 
@@ -64,7 +64,7 @@ Windows 10 2004+ / Windows 11 x64 · 离线语音合成免 API Key · [MIT 开�
 
 ## 隐私与网络
 
-本地识别和 ZipVoice 播报离线运行。只有你显式启用 AI 分析或 AI 语音合成后，软件才会访问你自己填写的那家服务商地址；界面输入的密钥只在当前运行期间有效，退出后清除。日志导出需要你在界面上手动触发。
+本地识别和 ZipVoice 播报离线运行。启用 AI 问答或云端语音合成时，软件会访问你配置的服务商。接入 DeepSeek 后，主动赛事无线电也可发起就位、半程和完赛请求。界面输入的密钥随进程退出清除。日志导出需要你在界面上手动触发。
 
 ## 参与开发
 

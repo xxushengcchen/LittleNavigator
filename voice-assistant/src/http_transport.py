@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import threading
 import http.client
 import select
@@ -75,7 +76,8 @@ def _socket_idle(conn: http.client.HTTPSConnection) -> bool:
         return False
 
 
-def _take_https(origin: tuple[str, int], timeout: float) -> http.client.HTTPSConnection:
+def _take_https(origin: tuple[str, int], timeout: float
+                ) -> tuple[http.client.HTTPSConnection, bool]:
     with _idle_https_lock:
         now = time.monotonic()
         for key, (expires, conn) in list(_idle_https.items()):
@@ -92,9 +94,9 @@ def _take_https(origin: tuple[str, int], timeout: float) -> http.client.HTTPSCon
             except OSError:
                 pass
             else:
-                return conn
+                return conn, True
         conn.close()
-    return http.client.HTTPSConnection(*origin, timeout=timeout)
+    return http.client.HTTPSConnection(*origin, timeout=timeout), False
 
 
 def _park_https(origin: tuple[str, int], conn: http.client.HTTPSConnection) -> None:
@@ -108,42 +110,93 @@ def _park_https(origin: tuple[str, int], conn: http.client.HTTPSConnection) -> N
         _idle_https[origin] = (time.monotonic() + _https_idle_s, conn)
 
 
+_STALE_HTTPS_ERRORS = (
+    http.client.RemoteDisconnected, http.client.BadStatusLine,
+    ConnectionResetError, BrokenPipeError,
+)
+
+
+class _RequestInterrupt:
+    """中断底层 TCP I/O，SSL 对象始终由发起请求的工作线程管理。"""
+
+    def __init__(self):
+        self.abandoned = threading.Event()
+        self._lock = threading.Lock()
+        self._socket = None
+
+    @contextmanager
+    def watch(self, sock):
+        # 持有 makefile 的 I/O 引用。即使 HTTPConnection 提前 close，
+        # 底层句柄也只能在取消线程退出临界区、工作线程释放引用后回收。
+        with sock.makefile("rb", buffering=0):
+            with self._lock:
+                self._socket = sock
+            try:
+                yield
+            finally:
+                with self._lock:
+                    self._socket = None
+
+    def abort(self):
+        self.abandoned.set()
+        with self._lock:
+            if self._socket is not None:
+                try:
+                    # 直接调用 TCP 实现。SSLSocket 的覆写会清空 _sslobj。
+                    socket.socket.shutdown(self._socket, socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+
 def _direct_https_fetch(parsed, method, headers, body, deadline, max_bytes,
-                        cancelled, active_socket) -> bytes:
+                        stopped, interrupt) -> bytes:
     origin = (parsed.hostname, parsed.port or 443)
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        raise TimeoutError("HTTPS 请求开始前已超时")
-    conn = _take_https(origin, remaining)
-    reusable = False
-    try:
-        if cancelled is not None and cancelled():
+    path = parsed.path or "/"
+    if parsed.query:
+        path += "?" + parsed.query
+
+    for attempt in range(2):
+        if stopped():
             raise Cancelled("请求已取消")
-        path = parsed.path or "/"
-        if parsed.query:
-            path += "?" + parsed.query
-        if conn.sock is None:
-            conn.connect()
-        active_socket[0] = conn.sock
-        if cancelled is not None and cancelled():
-            raise Cancelled("请求已取消")
-        conn.request(method, path, body=body, headers=headers or {})
-        with conn.getresponse() as resp:
-            if not 200 <= resp.status < 300:
-                raise HttpFailure(resp.status, _status_reason(resp.status))
-            data = _read_capped(resp, max_bytes, cancelled)
-            if time.monotonic() >= deadline:
-                raise TimeoutError("HTTPS 响应超过请求时限")
-            reusable = not resp.will_close and conn.sock is not None
-        return data
-    except http.client.HTTPException as exc:
-        raise HttpFailure(None, "HTTPS 响应不完整或连接已关闭") from exc
-    finally:
-        active_socket[0] = None
-        if reusable and (cancelled is None or not cancelled()):
-            _park_https(origin, conn)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("HTTPS 请求开始前已超时")
+        if attempt == 0:
+            conn, reused = _take_https(origin, remaining)
         else:
-            conn.close()
+            conn = http.client.HTTPSConnection(*origin, timeout=remaining)
+            reused = False
+        reusable = False
+        try:
+            if conn.sock is None:
+                conn.connect()
+            with interrupt.watch(conn.sock):
+                if stopped():
+                    raise Cancelled("请求已取消")
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("HTTPS 请求发送前已超时")
+                try:
+                    conn.request(method, path, body=body, headers=headers or {})
+                    resp = conn.getresponse()
+                except _STALE_HTTPS_ERRORS:
+                    if reused and not stopped() and time.monotonic() < deadline:
+                        continue
+                    raise
+                with resp:
+                    if not 200 <= resp.status < 300:
+                        raise HttpFailure(resp.status, _status_reason(resp.status))
+                    data = _read_capped(resp, max_bytes, stopped)
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("HTTPS 响应超过请求时限")
+                    reusable = not resp.will_close and conn.sock is not None
+                return data
+        except http.client.HTTPException as exc:
+            raise HttpFailure(None, "HTTPS 响应不完整或连接已关闭") from exc
+        finally:
+            if reusable and not stopped():
+                _park_https(origin, conn)
+            else:
+                conn.close()
 
 
 def _stranded_count() -> int:
@@ -209,20 +262,10 @@ def fetch_bytes(method: str, url: str, headers: dict | None = None,
 
     box: dict = {}
     deadline = time.monotonic() + deadline_s
-    abandoned = threading.Event()
-    active_socket = [None]
+    interrupt = _RequestInterrupt()
 
     def stopped():
-        return abandoned.is_set() or (cancelled is not None and cancelled())
-
-    def interrupt():
-        abandoned.set()
-        sock = active_socket[0]
-        if sock is not None:
-            try:
-                sock.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
+        return interrupt.abandoned.is_set() or (cancelled is not None and cancelled())
 
     def work() -> None:
         try:
@@ -232,7 +275,7 @@ def fetch_bytes(method: str, url: str, headers: dict | None = None,
                         or urllib.request.proxy_bypass(parsed.netloc)):
                     box["data"] = _direct_https_fetch(
                         urllib.parse.urlsplit(url), method, headers, body, deadline,
-                        max_bytes, stopped, active_socket)
+                        max_bytes, stopped, interrupt)
                     return
             req = urllib.request.Request(url, data=body, method=method)
             for key, value in (headers or {}).items():
@@ -261,22 +304,15 @@ def fetch_bytes(method: str, url: str, headers: dict | None = None,
     else:
         while worker.is_alive() and time.monotonic() < deadline:
             if cancelled():
-                if active_socket[0] is not None:
-                    interrupt()
-                    # 直连 HTTP 读写在关闭套接字后退出。让 PTT 尽快拿到单飞锁。
-                    worker.join(min(.025, max(0., deadline - time.monotonic())))
-                else:
-                    # 未连接的直连会在发送前检查。代理请求无法直接取得套接字，
-                    # 保留单飞锁等它完成或到硬截止。
-                    abandoned.set()
-                if not worker.is_alive():
-                    break
+                break
             worker.join(min(.015, max(0., deadline - time.monotonic())))
-    if worker.is_alive():
-        interrupt()
     if cancelled is not None and cancelled():
+        if worker.is_alive():
+            interrupt.abort()
+            worker.join(min(.025, max(0., deadline - time.monotonic())))
         raise Cancelled("请求已取消")
     if worker.is_alive():
+        interrupt.abort()
         raise TimeoutError(f"网络请求超过 {deadline_s:.1f} 秒没有返回")
     error = box.get("error")
     if error is not None:

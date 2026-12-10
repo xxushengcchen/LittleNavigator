@@ -687,3 +687,18 @@ def test_local_tts_reads_chinese_speed_unit_as_spoken_words():
         assert normalize_local_tts_text(f"车速119{unit}。", keep_racing_english=True) == (
             "车速一百一十九公里每小时。"
         )
+
+
+def test_local_racing_units_support_both_slashes_and_chinese_shorthand():
+    from src.tts_engine import normalize_local_tts_text
+
+    for source, spoken in (
+        ("119 km/h", "一百一十九公里每小时"),
+        ("119 KM ／ H", "一百一十九公里每小时"),
+        ("119公里/时", "一百一十九公里每小时"),
+        ("119千米／时", "一百一十九千米每小时"),
+        ("2.3升/圈", "二点三升每圈"),
+        ("0.5秒／圈", "零点五秒每圈"),
+    ):
+        for keep_english in (True, False):
+            assert normalize_local_tts_text(source, keep_racing_english=keep_english) == spoken

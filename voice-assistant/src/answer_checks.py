@@ -292,7 +292,7 @@ def check_content(answer: str, question: str) -> str | None:
 _WET_CLAIM = re.compile(r"湿地|(?:有|出现|存在)积水|湿滑|(?:换|上|用)雨胎|(?:路面|赛道)(?:有点|偏|很|已经|还是)?湿")
 _DRY_CLAIM = re.compile(r"干地|全干|完全干燥")
 _NEGATED_CLAIM = re.compile(r"(?:不(?:是|算|太|用|需要|必)?|并非|还没(?:有)?|没(?:有)?|无|无需|未见|未|别|还未|不用急着|无需考虑|不建议|不必急着)(?:很|明显|到|达到)?$")
-_CONDITIONAL_CLAUSE = re.compile(r"^(?:如(?:果)?|假如|要是|等到|一旦|除非)")
+_CONDITIONAL_CLAUSE = re.compile(r"^(?:如(?:果)?|若|假如|要是|等到|一旦|除非)")
 
 
 def check_track_wetness(answer: str, ctx: dict) -> str | None:
@@ -317,7 +317,7 @@ def check_track_wetness(answer: str, ctx: dict) -> str | None:
 
 
 _FUEL_FINISH = re.compile(
-    r"(?:油量?|燃油)(?:肯定|应该|可能|完全|还)?(?:够用|不够用|足够完赛|够(?:跑|坚持|撑)到终点|够完赛|不够完赛)"
+    r"(?:油量?|燃油)(?:肯定|一定|完全|还|仍然|当前|目前|现在|已经)*(?:够用|足够完赛|够(?:跑|坚持|撑)到终点|够完赛)"
 )
 _CAR_HEALTH = re.compile(
     r"(?:车况|整车|发动机|引擎|车辆状态)(?:都|一切|很|目前|当前|是)?(?:正常|没(?:有)?问题|无异常)"
@@ -327,10 +327,43 @@ _NEIGHBOR_PRIORITY = re.compile(
 )
 
 
+_NO_CONCLUSION_PREFIX = re.compile(
+    r"(?:(?:无法|不能|没法|难以|不便|不足以|未能|不敢|没(?:有)?)"
+    r"(?:直接|准确|可靠|进一步|明确|充分)?(?:判断|确认|推断|断言|确定|证明|保证|认定|证实|说)"
+    r"|不(?:太)?确定|不是(?:说)?|并非|没有(?:证据|数据|依据)(?:能|可)?(?:说明|证明|表明|确认)"
+    r"|没有|未必|可能|也许|或许|估计|大概|应该)"
+    r"(?:[「『“\s]|是否|到底|真的|仍然|已经|当前的?|现在的?|目前的?|本车的?|这辆车的?|整场的?)*$"
+)
+
+
+_CONCLUSION_DOUBT_SUFFIX = re.compile(r"^\s*(?:与否|是否成立|(?:还|暂时|暂)(?:不确定|无法|不能))")
+
+
+def _asserts_conclusion(answer: str, pattern: re.Pattern) -> bool:
+    for sentence in re.findall(r"[^。！？!?；;\n]+[？?]?", answer):
+        sentence = sentence.strip()
+        if sentence.endswith(("？", "?", "吗", "么")):
+            continue
+        if _CONDITIONAL_CLAUSE.match(sentence):
+            continue
+        for clause in re.split(r"[，,：:]", sentence):
+            clause = clause.strip()
+            if _CONDITIONAL_CLAUSE.match(clause):
+                continue
+            for match in pattern.finditer(clause):
+                # 否定或不确定标记须和同一项结论相连。
+                if (_NO_CONCLUSION_PREFIX.search(clause[:match.start()])
+                        or _CONCLUSION_DOUBT_SUFFIX.match(clause[match.end():])):
+                    continue
+                return True
+    return False
+
+
 def check_race_conclusions(answer: str, ctx: dict, question: str) -> str | None:
-    if _CAR_HEALTH.search(answer):
+    if _asserts_conclusion(answer, _CAR_HEALTH):
         return "车况结论不能由车速、挡位或单项温度确定"
-    if _FUEL_FINISH.search(answer) and ctx.get("derived", {}).get("laps_spare") is None:
+    if (ctx.get("derived", {}).get("laps_spare") is None
+            and _asserts_conclusion(answer, _FUEL_FINISH)):
         return "没有可靠的剩余圈数，无法确认油量能否撑到完赛"
     if not any(word in question for word in ("差距", "距离", "秒差", "更近")):
         return None

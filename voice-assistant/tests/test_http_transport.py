@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import threading
+import http.client
+import socket
 import io
 import time
 import unittest
@@ -118,6 +120,8 @@ class DirectHttpsReuseTests(unittest.TestCase):
         self.calls = []
         self.connections = []
         self.responses = []
+        self.read_sockets = []
+        self.peer_sockets = []
         for target, options in (
             ("src.http_transport._idle_https", {"new": self.pool}),
             ("src.http_transport.urllib.request.getproxies", {"return_value": {}}),
@@ -130,6 +134,18 @@ class DirectHttpsReuseTests(unittest.TestCase):
 
     def connect(self, host, port, *, timeout):
         conn = Mock()
+        class TlsLikeSocket(socket.socket):
+            def shutdown(self, how):
+                raise AssertionError("cross-thread code called the TLS shutdown override")
+
+        original, peer = socket.socketpair()
+        local = TlsLikeSocket(original.family, original.type, original.proto, fileno=original.detach())
+        self.addCleanup(local.close)
+        self.addCleanup(peer.close)
+        conn.sock = local
+        conn.close.side_effect = local.close
+        self.read_sockets.append(local)
+        self.peer_sockets.append(peer)
         conn.request.side_effect = lambda method, path, **kw: self.calls.append(
             ((host, port), method, path, kw["headers"].get("Authorization")))
         conn.getresponse.side_effect = self.response
@@ -137,7 +153,10 @@ class DirectHttpsReuseTests(unittest.TestCase):
         return conn
 
     def response(self):
-        status, data, will_close = self.responses.pop(0) if self.responses else (200, b"ok", False)
+        reply = self.responses.pop(0) if self.responses else (200, b"ok", False)
+        if isinstance(reply, Exception):
+            raise reply
+        status, data, will_close = reply
         response = io.BytesIO(data)
         response.status = status
         response.will_close = will_close
@@ -170,6 +189,86 @@ class DirectHttpsReuseTests(unittest.TestCase):
             self.post(max_bytes=4)
         self.assertFalse(self.pool)
         self.assertEqual(len(self.connections), 2)
+
+    def test_stale_reused_socket_reconnects_once_with_current_credentials(self):
+        for error in (http.client.RemoteDisconnected, http.client.BadStatusLine,
+                      ConnectionResetError, BrokenPipeError):
+            with self.subTest(error=error):
+                self.post()
+                old = self.connections[-1]
+                self.responses.append(error("fixture failure"))
+                count = len(self.calls)
+                self.assertEqual(self.post(key="Bearer fixture-retry"), b"ok")
+                old.close.assert_called_once()
+                self.assertEqual(len(self.calls), count + 2)
+                self.assertEqual([c[3] for c in self.calls[-2:]], ["Bearer fixture-retry"] * 2)
+                self.assertIsNot(self.connections[-1], old)
+
+    def test_fresh_connection_failure_is_not_retried(self):
+        self.responses.append(http.client.RemoteDisconnected("fixture failure"))
+        with self.assertRaises(http_transport.HttpFailure):
+            self.post()
+        self.assertEqual(len(self.connections), 1)
+        self.assertEqual(len(self.calls), 1)
+        self.assertFalse(self.pool)
+
+    def test_stale_connection_retry_stops_after_one_fresh_attempt(self):
+        self.post()
+        reset = BrokenPipeError("fixture send failure")
+        self.connections[0].request.side_effect = reset
+        self.responses.append(http.client.BadStatusLine("invalid response"))
+        with self.assertRaises(http_transport.HttpFailure):
+            self.post()
+        self.assertEqual(len(self.connections), 2)
+        self.connections[0].close.assert_called_once()
+        self.connections[1].close.assert_called_once()
+        self.assertFalse(self.pool)
+
+    def test_response_body_failure_is_not_retried(self):
+        self.post()
+        response = self.response()
+        response.read = Mock(side_effect=ConnectionResetError("fixture body failure"))
+        self.connections[0].getresponse.return_value = response
+        self.connections[0].getresponse.side_effect = None
+        with self.assertRaises(ConnectionResetError):
+            self.post()
+        self.assertEqual(len(self.connections), 1)
+        self.assertFalse(self.pool)
+
+    def test_cancel_and_timeout_interrupt_raw_socket_and_discard_connection(self):
+        for cancel in (True, False):
+            with self.subTest(cancel=cancel):
+                self.post()
+                cancelled = threading.Event()
+                interrupted = threading.Event()
+                conn = self.connections[-1]
+                raw = self.read_sockets[-1]
+                peer = self.peer_sockets[-1]
+
+                def read_response():
+                    if cancel:
+                        cancelled.set()
+                    try:
+                        self.assertEqual(raw.recv(1), b"")
+                    finally:
+                        interrupted.set()
+                    raise http.client.RemoteDisconnected("interrupted")
+
+                conn.getresponse.side_effect = read_response
+                started = time.monotonic()
+                expected = http_transport.Cancelled if cancel else TimeoutError
+                deadline = 1. if cancel else .10
+                with self.assertRaises(expected):
+                    self.post(deadline_s=deadline,
+                              cancelled=cancelled.is_set if cancel else None)
+                self.assertLess(time.monotonic() - started, .6)
+                peer.settimeout(.4)
+                self.assertEqual(peer.recv(1), b"")
+                # Winsock 的已有读等待可能直到对端关闭才返回，但 TCP 已经中断。
+                peer.close()
+                self.assertTrue(interrupted.wait(.75))
+                self.assertFalse(self.pool)
+                self.assertEqual(len(self.connections), 1 if cancel else 2)
 
     def test_proxy_keeps_existing_transport(self):
         with patch("src.http_transport.urllib.request.getproxies",

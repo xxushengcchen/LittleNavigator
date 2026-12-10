@@ -300,17 +300,31 @@ class ProactiveRadio:
                 or self.asst._ai_request_lock.locked()
                 or self.asst.player.foreground_streaming)
 
+    def _enabled(self) -> bool:
+        cfg = getattr(self.asst, "cfg", {})
+        return cfg.get("proactive_radio", {}).get("enabled", True)
+
     def _watch(self):
         # 单独观察跨线，避免在合成或播前一句时漏掉进站和方格旗。
+        was_enabled = True
         while not self._closed.is_set():
-            s = self.asst.sampler.read()
+            enabled = self._enabled()
             now = time.monotonic()
             with self._condition:
-                blocked = self._foreground_busy() or self._active is not None or bool(self._queue)
-                for event in self._events.update(s, now, blocked):
-                    self._queue.append((event, now + (8. if event.can_wait else 1.)))
-                if self._queue:
-                    self._condition.notify()
+                if enabled:
+                    s = self.asst.sampler.read()
+                    blocked = self._foreground_busy() or self._active is not None or bool(self._queue)
+                    for event in self._events.update(s, now, blocked):
+                        self._queue.append((event, now + (8. if event.can_wait else 1.)))
+                    if self._queue:
+                        self._condition.notify()
+                else:
+                    if was_enabled:
+                        self._events.update(Snapshot(), now, True)
+                    self._queue.clear()
+                    if self._active is not None:
+                        self._active.set()
+            was_enabled = enabled
             self._closed.wait(.05)
 
     def _work(self):
@@ -321,7 +335,7 @@ class ProactiveRadio:
                     continue
                 event, expires = self._queue[0]
                 now = time.monotonic()
-                if now >= expires:
+                if now >= expires or not self._enabled():
                     self._queue.popleft()
                     continue
                 if self._foreground_busy():
@@ -383,6 +397,8 @@ class ProactiveRadio:
         return self._phrase(kind, status="，".join(status) or "前半程辛苦了")
 
     def _broadcast(self, event, stop):
+        if not self._enabled():
+            return
         asst = self.asst
         snap = asst.sampler.read()
         if not snap.connected or snap.session_id != event.snap.session_id:
@@ -394,7 +410,8 @@ class ProactiveRadio:
             client = None
 
         def cancelled():
-            if stop.is_set() or self._closed.is_set() or ai is not asst.ai or tts is not asst.tts:
+            if (stop.is_set() or self._closed.is_set() or not self._enabled()
+                    or ai is not asst.ai or tts is not asst.tts):
                 return True
             latest = asst.sampler.read()
             return not latest.connected or latest.session_id != snap.session_id
