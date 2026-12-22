@@ -1,6 +1,6 @@
 # 素材和第三方依赖
 
-项目自己的程序源代码使用 [MIT License](LICENSE) 开源许可。这个许可不自动授予 iRacing、MOONDROP 等第三方名称、标识、预训练模型和语音素材的权利；项目素材与第三方边界见 [ASSETS-LICENSE.md](ASSETS-LICENSE.md)。
+项目自有源代码采用 [MITNC-1.0](LICENSE)。第三方代码按各自许可证分发。项目源码许可不自动授予 iRacing、MOONDROP 等第三方名称、标识、预训练模型和语音素材的权利。详见[素材许可](ASSETS-LICENSE.md)。
 
 - iRacing 遥测通过 pyirsdk 读取；SDK 字段解释以 iRacing 官方资料和实际遥测为准。
 - 本地识别使用 SenseVoice 模型，由 sherpa-onnx 运行。模型从发行版取用，分发和训练用途须遵循模型提供方的许可。

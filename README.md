@@ -15,7 +15,7 @@
   · <a href="https://github.com/xxushengcchen/LittleNavigator/issues">反馈问题</a>
 </p>
 
-Windows 10 2004+ / Windows 11 x64 · 本地 SenseVoice 语音识别 · 双模型离线 ZipVoice-Distill 播报 · [MIT 源码许可](LICENSE)
+Windows 10 2004+ / Windows 11 x64 · 本地 SenseVoice 语音识别 · 双模型离线 ZipVoice-Distill 播报 · [MITNC-1.0 源码许可](LICENSE)
 
 ![比赛控制台的模拟数据、GT3 进站轮位与左下角检查更新入口](docs/ui-preview/v1.9.5/dashboard.png)
 
@@ -99,7 +99,13 @@ Set-Location voice-assistant
 ..\.venv\Scripts\python.exe -m app.desktop --sim
 ```
 
-[开发指南](DEVELOPMENT.md)包含本地模型准备、回归测试和 Windows 安装包构建步骤。提交改动前请阅读[贡献指南](CONTRIBUTING.md)。源代码采用 [MIT](LICENSE)，随包模型、字体与品牌素材的许可见 [第三方说明](THIRD_PARTY_NOTICES.md) 和 [素材许可](ASSETS-LICENSE.md)。本项目与 iRacing 官方无关。
+[开发指南](DEVELOPMENT.md)包含本地模型准备、回归测试和 Windows 安装包构建步骤。提交改动前请阅读[贡献指南](CONTRIBUTING.md)。本项目与 iRacing 官方无关。
+
+## 源码许可
+
+当前仓库的自有源代码采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)。第 2 条排除 Anthropic, PBC 及条款定义的其他主体。其他使用者可在遵守声明保留和再分发条件的前提下使用、修改、分发和商用。该许可对特定主体设限，属于源码可用许可。
+
+本次换证从 v1.9.5 发布后的变更提交起生效。已发布的 v1.9.5 源码仍适用 MIT，详见[许可证变更说明](LICENSE-CHANGE.md)。官方安装包、素材和第三方组件分别适用[安装包许可](INSTALLER-EULA.md)、[素材许可](ASSETS-LICENSE.md)和[第三方说明](THIRD_PARTY_NOTICES.md)。
 
 ## 致谢
 

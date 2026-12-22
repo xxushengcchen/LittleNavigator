@@ -20,6 +20,8 @@ python -m http.server 8792 --bind 127.0.0.1 --directory website
 
 ## 与桌面软件同步
 
+- 独立部署时请保留 `website/LICENSE.txt`。它随官网提供自有源码的 MITNC-1.0 许可全文，内容与[仓库根目录的 LICENSE](../LICENSE) 一致。字体、品牌与其他素材沿用各自的许可。
+
 - `styles/tokens.css`、`scripts/theme.js`、`fonts.css` 与 `voice-assistant/app/static/` 同名文件保持字节一致。修改后同步两处，便于独立部署与离线打包。
 - `fonts/` 与软件共用三套本地 WOFF2 字体和 OFL 许可。角色图标和赞助商 PNG 保留原始像素与比例，赞助商源文件来自仓库 `assets/readme/`。资源来源与许可见仓库 `ASSETS-LICENSE.md` 和 `THIRD_PARTY_NOTICES.md`。
 - `voice-assistant/tools/test_design.cjs` 会校验共用文件的字节一致性，并运行双主题浏览器检查。

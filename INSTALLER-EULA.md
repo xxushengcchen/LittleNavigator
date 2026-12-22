@@ -20,7 +20,7 @@
 - 使用官方名称、Logo、截图暗示你的版本是官方版本或获得维护者背书；
 - 将官方语音/音频、模型或赞助商标识用于商业用途（这些还受各自权利约束，见 [ASSETS-LICENSE.md](ASSETS-LICENSE.md) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
 
-关于源代码 MIT 许可与第三方素材边界，另见 [LICENSE](LICENSE) 与 [说明](COMMERCIAL-LICENSE.md)。
+项目自有源代码适用 [MITNC-1.0](LICENSE)。官方安装包及素材的商业使用范围见[商业使用说明](COMMERCIAL-LICENSE.md)。
 
 ## 第三方组件
 

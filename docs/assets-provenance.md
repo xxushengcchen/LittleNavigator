@@ -57,7 +57,7 @@
 3. **Spotter 语音包授权凭据**：「官方 1015 版」的原始发布页、版本号与允许再分发的
    条款（是否允许打包进第三方安装程序）。
 4. **品牌标识使用许可**：三位权利人（IFP Wargame / MoonDrop / Drag-On XTT）对
-   「在开源项目 README 与安装包中展示其标识」的许可记录。
+   「在项目 README 与安装包中展示其标识」的许可记录。
 
 补齐上面四项后，本文件会升级为完整清单，并在
 [ASSETS-LICENSE.md](../ASSETS-LICENSE.md) 与 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)

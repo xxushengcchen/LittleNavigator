@@ -222,7 +222,7 @@ AI 工程师     大模型接入、思考模式、游戏内 Overlay 与赛后复
 models/sense-voice 是本地语音识别模型；models/tts 是本地离线语音合成模型。
 使用说明、LICENSE、LICENSE-CHANGE.md、ASSETS-LICENSE.md、COMMERCIAL-LICENSE.md、
 TRADEMARK.md、INSTALLER-EULA.md、THIRD_PARTY_NOTICES.md 随包提供。
-源代码按 MIT License 开源（见 LICENSE）；第三方素材与品牌权利另见 THIRD_PARTY_NOTICES.md 与 ASSETS-LICENSE.md。
+自有源码采用 MITNC-1.0 许可（见 LICENSE）。第三方素材与品牌权利另见 THIRD_PARTY_NOTICES.md 与 ASSETS-LICENSE.md。
 不要向公开反馈上传 API Key 或完整个人日志。
 
 六、数据范围

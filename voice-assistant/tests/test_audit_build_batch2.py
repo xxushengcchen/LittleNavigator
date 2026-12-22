@@ -387,6 +387,25 @@ print('OK')
 
 
 class Q21LicenseTests(unittest.TestCase):
+    def test_project_license_in_source_site_and_distribution(self):
+        import runpy
+
+        def read(path):
+            return (ROOT / path).read_text(encoding="utf-8")
+
+        license_text = read("LICENSE")
+        self.assertIn("SPDX-License-Identifier: LicenseRef-MITNC-1.0", license_text)
+        self.assertIn("Copyright (c) 2026 xushengchen", license_text)
+        self.assertEqual(read("website/LICENSE.txt"), license_text)
+        for page in ("website/index.html", "website/guide.html"):
+            self.assertIn('href="LICENSE.txt" rel="license">MITNC-1.0</a>', read(page))
+        self.assertIn("MITNC-1.0", read("voice-assistant/app/static/index.html"))
+        self.assertIn("MITNC-1.0", runpy.run_path(str(PKG / "build_dist.py"))["readme"]())
+        manifest = json.loads(read("package.json"))
+        lock = json.loads(read("package-lock.json"))
+        self.assertEqual(manifest["license"], "SEE LICENSE IN LICENSE")
+        self.assertEqual(lock["packages"][""]["license"], manifest["license"])
+
     def test_pyirsdk_license_text_and_spec_collection(self):
         notice = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
         self.assertIn("pyirsdk", notice)

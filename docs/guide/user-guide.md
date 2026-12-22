@@ -324,6 +324,6 @@ v1.9.5 安装包提供实时合成播报。独立 Spotter 语音包的历史附�
 - [素材与依赖说明](../../THIRD_PARTY_NOTICES.md)
 - [版本说明](../releases/v1.9.5.md)
 
-程序源代码采用 [MIT License](../../LICENSE) 开源许可。预训练模型、第三方依赖、品牌标识与语音资源保留各自来源和使用条件，详见 [素材许可](../../ASSETS-LICENSE.md) 与 [第三方说明](../../THIRD_PARTY_NOTICES.md)。
+当前仓库的自有源代码采用 [MITNC-1.0](../../LICENSE)。v1.9.5 已发布的源码仍按 MIT 授权，详见[许可证变更说明](../../LICENSE-CHANGE.md)。预训练模型、第三方依赖、品牌标识与语音资源保留各自来源和使用条件，详见 [素材许可](../../ASSETS-LICENSE.md) 与 [第三方说明](../../THIRD_PARTY_NOTICES.md)。
 
 项目由社区维护，**不是 iRacing 官方软件**。

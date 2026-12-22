@@ -3,7 +3,7 @@
   "version": "1.9.5",
   "private": true,
   "description": "Development-only browser regression checks; the desktop app has no Node runtime dependency.",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "scripts": {
     "test:ui": "node voice-assistant/tools/test_ui.cjs",
     "test:states": "node voice-assistant/tools/test_ui_states.cjs",
