@@ -260,6 +260,30 @@ async function websiteFlow(browser, theme) {
     await page.locator("#versions").waitFor();
     await scan(page, "website-guide-" + theme);
     assert.equal(await page.locator("#theme").inputValue(), theme === "light" ? "dark" : "light");
+    const contents = page.locator(".contents");
+    assert.equal(await contents.evaluate(el => el.open), false);
+    await contents.locator("summary").click();
+    await contents.locator('a[href^="#01-"]').click();
+    assert.equal(await contents.evaluate(el => el.open), false);
+    const firstCode = page.locator("article pre code").first();
+    await page.locator(".copy-code").first().click();
+    await waitText(page, ".copy-code", "已复制");
+    // Windows converts multiline clipboard text to CRLF.
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    assert.equal(copied.replaceAll("\r\n", "\n"), (await firstCode.textContent()).trimEnd());
+    const picture = page.locator(".screenshot").first();
+    await picture.click();
+    await page.locator("#image-view[open] img").waitFor();
+    const source = await picture.locator("img").evaluate(image => image.src);
+    assert.equal(await page.locator("#image-view img").evaluate(image => image.src), source);
+    await page.keyboard.press("Escape");
+    await page.locator("#image-view").waitFor({ state: "hidden" });
+    const task = page.locator(".task input").first();
+    await task.check();
+    assert.ok(await task.isChecked());
+    await page.emulateMedia({ media: "print" });
+    assert.ok(await contents.isHidden());
+    assert.ok(await picture.isVisible());
     assert.deepEqual(errors, []);
     evidence.flows.push("website-" + theme);
   } finally { await context.close(); }

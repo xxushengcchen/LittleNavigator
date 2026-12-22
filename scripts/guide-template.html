@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="跟着截图安装小小领航员，调好耳机与麦克风，在 iRacing 练习赛中完成第一次问答，核对进站服务并排查常见问题。">
+  <meta name="theme-color" content="#ffffff">
+  <title>使用指南与版本记录 · 小小领航员</title>
+  <link rel="icon" href="assets/logos/avatar.png" type="image/png" sizes="96x96">
+  <link rel="stylesheet" href="styles/tokens.css">
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="styles/base.css">
+  <link rel="stylesheet" href="styles/website.css">
+  <link rel="stylesheet" href="styles/guide.css">
+  <script src="scripts/theme.js"></script>
+  <script src="scripts/guide.js" defer></script>
+</head>
+<body class="site manual">
+  <header class="site-header">
+    <div class="wrap site-nav">
+      <a class="skip-link" href="#main">跳到使用指南</a>
+      <a href="index.html" class="brand"><img src="assets/logos/avatar.png" alt="" width="33" height="33"><span>小小领航员</span></a>
+      <div class="site-theme"><label for="theme">主题</label><select id="theme" data-theme-picker><option value="system">跟随系统</option><option value="light">日间</option><option value="dark">夜间</option></select></div>
+    </div>
+  </header>
+  <main class="wrap reader" id="main" tabindex="-1">
+    <details class="contents" open>
+      <summary>指南目录</summary>
+      <nav aria-label="指南目录">
+        <a href="#intro">从这里开始</a>
+        <!-- Chapters -->
+        <a href="#versions">版本记录</a>
+      </nav>
+    </details>
+    <article aria-labelledby="intro">
+      <div class="reader-tools">
+        <span class="mono">Windows x64 · v{{version}}</span>
+        <button id="print-guide" type="button" hidden>打印 / 存为 PDF</button>
+      </div>
+      <!-- Guide -->
+      <section aria-labelledby="versions">
+        <h2 id="versions">版本记录</h2>
+        <h3 class="mono" id="v1-9-5">v1.9.5</h3>
+        <p>在软件左下角或「关于」里点击「检查更新」，软件才会向 GitHub 查询最新正式版。发现新版后可打开发布页，下载并校验安装包，退出软件后在原位置安装。</p>
+        <p>进站页与控制台显示 GT3 单色轮位图。模拟模式禁止写入游戏，切场或重新连接后自动取消旧语音指令。主题偏好和手动监听选项可跨重启保留。</p>
+        <h3 class="mono" id="v1-9-0">v1.9.0</h3>
+        <p>安装包内置 naidou 与 naiwa。软件八页新增日间／夜间主题与 Ctrl+K 快速跳转，游戏内 Overlay 继续支持热键和拖放布局。</p>
+        <h3 class="mono" id="v1-7-0">v1.7.0</h3>
+        <p>主动赛事无线电支持关闭。失效的 HTTPS 复用连接在原截止时间内重试。赛事校验接受诚实的不确定或否定回答，继续拦截无依据的赛事断言。赛后采纳支持带 JSON 围栏的模板响应，ZipVoice 改进了赛车计量单位的口语化读法。</p>
+        <h3 class="mono" id="v1-6-7">v1.6.7</h3>
+        <p>ZipVoice-Distill 流式分块播报，支持自定义参考音和 Team Radio。语音提问并行播放 500 毫秒提示音。加入四类主动播报，动态模板移到赛后手动采纳。</p>
+        <p><a href="https://github.com/xxushengcchen/LittleNavigator/releases/latest">查看官方发行版 ↗</a></p>
+      </section>
+      <p class="back-top"><a href="#main">回到开头 ↑</a></p>
+    </article>
+  </main>
+  <dialog id="image-view" aria-label="查看大图">
+    <form method="dialog"><button autofocus>关闭大图</button></form>
+    <div tabindex="0" role="region" aria-label="截图原图"><img alt=""></div>
+  </dialog>
+  <footer class="site-footer"><div class="wrap"><p>小小领航员与 iRacing 官方无关。当前自有源码采用 <a href="LICENSE.txt" rel="license">MITNC-1.0</a>。v1.9.5 已发布源码仍适用 MIT。</p></div></footer>
+</body>
+</html>

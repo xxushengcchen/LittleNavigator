@@ -1,10 +1,39 @@
+# 小小领航员更新记录
+
+[完整使用指南](docs/guide/user-guide.md) · [文档目录](docs/README.md) · [下载最新正式版](https://github.com/xxushengcchen/LittleNavigator/releases/latest) · [历次许可变更](LICENSE-CHANGE.md)
+
 ## 🏁 小小领航员 v1.9.5
 
 增加检查更新、独立试录与下次启动监听选项，改进 GT3 进站轮位显示、语音口令保护和比赛问答校验。
 
 [完整说明](docs/releases/v1.9.5.md) · [更新与赛前检查](docs/guide/v1.9.5-update.md) · [下载安装](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v1.9.5)
 
-![Moondrop · Moondrop Gravity · Drag-On XT · Moondrip Racing](https://raw.githubusercontent.com/xxushengcchen/LittleNavigator/v1.4.1/assets/banner.png)
+## v1.9.0 至 v1.5.0
+
+点击版本号查看当时的完整发布说明。旧版的界面名称、问答方式、语音资源和安装要求可能与当前版本不同。
+
+| 版本 | 主要变化 |
+| --- | --- |
+| [v1.9.0](docs/releases/v1.9.0.md) | 加入 naidou、naiwa 两套本地语音模型，重做八页桌面界面并发布官网源码。 |
+| [v1.7.0](docs/releases/v1.7.0.md) | 主动赛事无线电可通过配置关闭，改进请求取消、超时和连接重试。 |
+| [v1.6.7](docs/releases/v1.6.7.md) | 本地 ZipVoice 分块播放，支持参考音色、车队无线电音效与赛后模板采纳。 |
+| [v1.6.6](docs/releases/v1.6.6.md) | 解决重启监听导致的重复处理，修正假设性问题的数字校验。 |
+| [v1.6.5](docs/releases/v1.6.5.md) | 补充随包素材清单、来源与校验值，修复复审发现的问题。 |
+| [v1.6.4](docs/releases/v1.6.4.md) | 修正“维修区已关闭”等状态描述被当成操作建议拦截的问题。 |
+| [v1.6.3](docs/releases/v1.6.3.md) | 修正组别第一、跨线圈速与相邻车辆分段对比。 |
+| [v1.6.2](docs/releases/v1.6.2.md) | 修正每小时油耗单位、组别名次和进站记录处理。 |
+| [v1.6.1](docs/releases/v1.6.1.md) | 加强接口凭据保护、错误脱敏和日志导出限制，修复语音进站问题。 |
+| [v1.6.0](docs/releases/v1.6.0.md) | 修复赛段计时与结算，调整分段问答，支持拉取并选择 AI 模型。 |
+| [v1.5.5](docs/releases/v1.5.5.md) | 引入 AI 意图仲裁，辅助判断容易混淆的问法。 |
+| [v1.5.4](docs/releases/v1.5.4.md) | 增加赛段损失分析。 |
+| [v1.5.3](docs/releases/v1.5.3.md) | 修复游戏内浮窗白底、拖动缩放与长回答裁切。 |
+| [v1.5.2](docs/releases/v1.5.2.md) | 调整圈速与时长读法，修复等待语音中断和重复回答。 |
+| [v1.5.1](docs/releases/v1.5.1.md) | 加入游戏内浮窗、等待语音和“全部交给 AI”选项。 |
+| [v1.5.0](docs/releases/v1.5.0.md) | 推出旧版知识库页面，以意图图谱和问法矩阵检查词库。 |
+
+## 早期版本归档
+
+以下保留 v1.4.5 及更早版本的更新原文。文中的“当前版本”、下载文件、测试结果和后续计划均以当时为准。单独安装游戏语音包请看[中文 Spotter 安装指南](docs/guide/spotter-install.md)。
 
 ## 🖥️ 小小领航员 v1.4.5 — 全新比赛工程台
 
@@ -12,7 +41,7 @@
 
 合入无标点咨询边界、精确换胎/取消/整数加油读回、改车独立连接与 AI 过期数据检查。后端 539 项和浏览器 16 组回归通过；真实 ASR、外部 AI/TTS 与比赛后续由真实用户验证。
 
-[完整说明](docs/releases/v1.4.5.md) · [新版界面指南](docs/guide/v1.4.5-interface.md) · [下载安装](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v1.4.5)
+[完整说明](docs/releases/v1.4.5.md) · [v1.4.5 界面指南](docs/guide/v1.4.5-interface.md) · [下载安装](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v1.4.5)
 
 ## 🔧 小小领航员 v1.4.4 — 修复版
 
@@ -62,6 +91,10 @@
 ---
 
 ## ✨ 小小领航员 v1.4.1 — 语音包人工校准版
+
+> 以下为 v1.4.1 发布时的历史横幅。
+
+![Moondrop · Moondrop Gravity · Drag-On XT · Moondrip Racing](https://raw.githubusercontent.com/xxushengcchen/LittleNavigator/v1.4.1/assets/banner.png)
 
 按逐条校对表（205 条）重录 203 条播报，音色与后处理不变（小何 2.0、24 kHz·16-bit·单声道）。**问答逻辑、界面与遥测代码本版没有改动。**
 
@@ -120,7 +153,7 @@ iRacing 中文语音问答助手，支持按住键盘或方向盘按钮提问。
 
 ## 🎙️ 单独使用中文 Spotter
 
-只想在游戏里使用语音包，可以下载 **LittleNavigator-iRacing-VoicePack-v2.0.0.zip**，解压后把整个 `Mandarin-CNTW-Xusheng_Chen` 文件夹放到 iRacing 游戏安装目录的 `sound\spcc` 中，再在模拟器 **Options → Sound → Voice Pack** 选择它，并重新加载模拟器。完整步骤见 [项目说明](https://github.com/xxushengcchen/LittleNavigator#语音包单独装进-iracing)。
+只想在游戏里使用语音包，可以下载 **LittleNavigator-iRacing-VoicePack-v2.0.0.zip**，解压后把整个 `Mandarin-CNTW-Xusheng_Chen` 文件夹放到 iRacing 游戏安装目录的 `sound\spcc` 中，再在模拟器 **Options → Sound → Voice Pack** 选择它，并重新加载模拟器。完整步骤见 [中文 Spotter 安装指南](docs/guide/spotter-install.md)。
 
 ## 🛠️ 后续计划
 

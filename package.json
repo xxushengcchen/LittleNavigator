@@ -5,14 +5,18 @@
   "description": "Development-only browser regression checks; the desktop app has no Node runtime dependency.",
   "license": "SEE LICENSE IN LICENSE",
   "scripts": {
+    "docs:build": "node scripts/build_guide.mjs",
+    "docs:check": "node scripts/build_guide.mjs --check",
+    "docs:offline": "node scripts/build_guide.mjs --offline",
     "test:ui": "node voice-assistant/tools/test_ui.cjs",
     "test:states": "node voice-assistant/tools/test_ui_states.cjs",
     "test:design": "node voice-assistant/tools/test_design.cjs",
-    "test:browser": "python scripts/run_browser_tests.py",
+    "test:browser": "npm run docs:check && python scripts/run_browser_tests.py",
     "assets:readme": "node assets/readme/build_logos.cjs"
   },
   "devDependencies": {
     "axe-core": "4.14.1",
+    "marked": "18.4.4",
     "playwright": "1.62.1"
   }
 }

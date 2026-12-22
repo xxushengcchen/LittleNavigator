@@ -125,12 +125,6 @@
 .footer-grid nav { display: flex; justify-content: end; flex-wrap: wrap; gap: 3px 14px; }
 .footer-grid nav a { display: inline-flex; min-height: 44px; align-items: center; }
 .footer-grid > p { grid-column: 1/-1; padding-top: 13px; border-top: 1px solid var(--border-strong); }
-.guide-reader { padding-block: clamp(24px,6vw,72px); }
-.guide-reader > * { max-width: 68ch; }
-.guide-reader h1 { font-size: clamp(2.4rem,6vw,4.8rem); letter-spacing: -.05em; }
-.guide-reader section { margin-block-start: 28px; padding-block-start: 20px; border-block-start: 1px solid var(--border-arch); }
-.guide-reader h2 { font-size: 1.5rem; }
-.guide-reader p, .guide-reader ol, .guide-reader h3 { margin-block-start: 10px; }
 #site-nav-dialog { margin: 0 0 0 auto; height: 100%; max-height: 100%; width: min(340px, calc(100% - 24px)); border-radius: 0; }
 .menu-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0 0 14px; }
 #site-nav-dialog nav { display: grid; }

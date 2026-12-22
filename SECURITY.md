@@ -1,21 +1,35 @@
 # 安全策略
 
-## 报告安全漏洞
+## 私下报告漏洞
 
-请通过 GitHub 的**私密安全公告**报告：仓库页面 **Security → Advisories → Report a vulnerability**（本仓库已开启私密漏洞报告）。不要在公开 Issue 中粘贴密钥、账号、日志或可复现的攻击细节。
+打开仓库的 [Security → Advisories](https://github.com/xxushengcchen/LittleNavigator/security/advisories)。如果有 **Report a vulnerability** 按钮，请通过该入口私下报告。若看不到按钮且没有其他私密渠道，可在公开 Issue 中只询问维护者的私下联系方式，参见 [GitHub 私密报告指南](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately)。
 
-## 密钥与配置
+私下报告请写明软件版本或提交号、Windows 版本、安装方式、影响、触发条件和最小复现步骤。请用虚构数据替换真实凭据。不要在公开 Issue、PR 或讨论中披露漏洞细节。普通使用问题可按[反馈模板](CONTRIBUTING.md)提交。
 
-- 本仓库不包含任何服务商的真实密钥。`config.yaml` 会随安装包分发，只放默认值。
-- 界面输入的密钥仅在当前进程有效。也可以用环境变量 `LITTLE_NAVIGATOR_AI_KEY`、`LITTLE_NAVIGATOR_TTS_KEY` 分别提供问答与播报密钥。切换服务后请重新确认密钥与服务的对应关系。不要上传、截图或粘贴到 Issue / PR。
-- 如果怀疑密钥已泄露：先在服务商控制台**撤销旧密钥**，再生成新密钥并重新保存。只删除本地文件不足以止损。
+## 密钥泄露时先止损
 
-## 安装包完整性
+1. 立即在相应服务商控制台撤销旧密钥，检查近期调用、账单和额度。发现异常请联系服务商。删除聊天消息或 Git 文件无法让已泄露的密钥失效。
+2. 清理本地配置、环境变量、截图和共享附件中的旧密钥。若误提交到仓库，请私下告知维护者受影响的文件与提交号，切勿再次发送密钥本身。
+3. 创建新密钥，确认服务商、接口地址和用途后再配置。更新环境变量后重启应用，并检查新密钥能否使用。参见 [GitHub 泄露密钥处理建议](https://docs.github.com/en/code-security/secret-scanning/working-with-secret-scanning-and-push-protection/remediating-a-leaked-secret)。
 
-- 安装包当前**未代码签名**，Windows 会提示未知发布者。
-- 请从 [Releases](https://github.com/xxushengcchen/LittleNavigator/releases/latest) 下载，并用发布页附带的 `SHA256SUMS.txt` 核对 SHA-256 后再安装。具体命令见 README 的「下载与安装」一节。
+## 哪些数据需要保护
 
-## 自动化检查
+- **凭据**。界面输入的密钥只在当前进程生效。可用 `LITTLE_NAVIGATOR_AI_KEY` 和 `LITTLE_NAVIGATOR_TTS_KEY` 分别提供问答与云端播报密钥。环境变量可被继承它的进程读取。切换服务商或自定义地址时重新核对去向。请勿把密钥写入 `config.yaml`、`config.local.yaml`、命令行示例或截图。详见[接口配置](docs/guide/api-setup.md)。
+- **语音和比赛信息**。本地 SenseVoice 识别和 ZipVoice 合成在电脑上运行。“试录转写 2 秒”只做本地测试。启用在线问答后，服务端会收到提问文字和相关比赛上下文。使用云端语音时，待播报文字也会发给对应服务。
+- **诊断资料**。安装版用户数据默认在 `%LOCALAPPDATA%\LittleNavigator`。日志、学习库、诊断导出和截图可能包含提问、回复、用户路径或设备信息。分享前逐项检查，只截取必要的脱敏片段。
+- **桌面服务**。桌面程序在本机回环地址提供界面。请勿将它通过反向代理或端口映射暴露到公网。部署官网请使用[静态网站目录](website/README.md)。
 
-- 此分支停用了 GitHub Actions。暂存改动后运行 `python scripts/check_project.py`，其中的 `scripts/secret_scan.py --all` 扫描本地各引用可达的历史，`--staged` 扫描待提交的变更。浅克隆的扫描范围限于已获取的历史。仓库侧保护以 GitHub 实际设置为准。
-- 本地可选安装 pre-commit（见 `.pre-commit-config.yaml`），在提交前拦截密钥与本地专用路径。
+## 安装前核对文件
+
+v1.9.5 的安装程序未做代码签名，Windows 可能显示“未知发布者”。从[官方发布页](https://github.com/xxushengcchen/LittleNavigator/releases/latest)下载同一版本的安装文件与 `SHA256SUMS.txt`。在下载目录打开 PowerShell，以 v1.9.5 为例运行以下命令。其他版本请替换文件名。
+
+```powershell
+(Get-FileHash -LiteralPath .\LittleNavigator-1.9.5-Setup-x64.exe -Algorithm SHA256).Hash
+Get-Content -LiteralPath .\SHA256SUMS.txt
+```
+
+对照**同文件名**一行的全部 64 个十六进制字符，大小写可忽略。若不一致，请停止安装并从官方发布页重新下载。校验值只能确认文件与清单一致，仍需核对下载来源。详见[安装与使用指南](docs/guide/user-guide.md)。
+
+## 提交前检查
+
+仓库当前没有随代码提交的 GitHub Actions 工作流。先检查并暂存本次改动，再按[开发指南](DEVELOPMENT.md)运行 `python scripts/check_staged_paths.py` 和 `python scripts/check_project.py`。后者包含 `scripts/secret_scan.py --all` 和 `--staged`，分别扫描本地 Git 引用可达的历史与暂存区变更。浅克隆只能检查已取得的历史，这两步也不会覆盖未暂存的修改。可选装[本地提交钩子](.pre-commit-config.yaml)。

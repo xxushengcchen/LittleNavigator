@@ -7,6 +7,8 @@ tmp/
 *.py[cod]
 **/config.local.yaml
 **/logs/
+**/ai_learn/
+**/日志导出/
 **/state/
 .env
 .env.*

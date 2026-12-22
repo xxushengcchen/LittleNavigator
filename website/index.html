@@ -42,7 +42,7 @@
         <div class="hero-grid">
           <div class="hero-copy">
             <h1 id="hero-title"><span lang="en">iRacing</span><br>中文语音工程师</h1>
-            <p>按住说话键，用中文查询油量、圈速与官方分段，或发出进站指令。语音识别和车队播报在本机运行。</p>
+            <p>接入 AI 工程师，按住说话键问油量、圈速和分段。中文识别和默认播报在本机运行，语音进站可单独开启。</p>
             <div class="site-actions"><a class="button primary" href="#download">下载 Windows 安装包</a><a class="button" href="#scene-demo">体验控制台 <span aria-hidden="true">↗</span></a></div>
           </div>
           <div class="hero-spec">
@@ -123,9 +123,9 @@
         <h2 id="install-title">安装与校验</h2>
         <div class="install-grid">
           <ol class="start-steps">
-            <li><div><b>下载安装包</b><p>Windows 10 2004+ / Windows 11 x64。运行以 <code>Setup-x64.exe</code> 结尾的文件，无需安装 Python。</p></div></li>
-            <li><div><b>绑定说话键</b><p>默认启动尝试监听，会在本地试录约 0.3 秒。在「语音输入」选麦克风、绑定按键并确认监听状态。</p></div></li>
-            <li><div><b>在比赛中按住说话</b><p>如需常规遥测问答，在「AI 工程师」接入模型。进入 iRacing 后按住已绑定的按键提问。</p></div></li>
+            <li><div><b>下载并校验</b><p>Windows 10 2004+ / Windows 11 x64。在发布页展开 Assets，下载 <code>Setup-x64.exe</code> 结尾的安装包与校验清单。核对一致后再安装。</p></div></li>
+            <li><div><b>试听和试录</b><p>默认启动会在本机试录约 0.3 秒。在「语音播报」试听，再在「语音输入」试录转写。<a href="guide.html#start">照图完成首次设置</a></p></div></li>
+            <li><div><b>在练习赛里问第一句</b><p>在「AI 工程师」接入模型。进入驾驶位，按住右 Ctrl 说「我还剩多少升油」，松开听回答。<a href="guide.html#on-track">查看练习步骤</a></p></div></li>
           </ol>
           <div class="download-panel">
             <h3>Windows 安装包</h3>
@@ -142,7 +142,7 @@
       <div class="wrap">
         <h2 id="guide-title">使用指南</h2>
         <div class="guide-grid">
-          <div class="release-notes"><div class="section-heading"><h3>版本记录</h3><a href="guide.html">查看使用指南 ↗</a></div>
+          <div class="release-notes"><div class="section-heading"><h3>版本记录</h3><a href="guide.html">打开完整图文指南 ↗</a></div>
             <article><h4 class="mono"><a href="guide.html#v1-9-5">v1.9.5</a></h4><p>在软件左下角检查更新。试录只在本地转写，进站服务增加 GT3 轮位线稿和跨场保护。</p></article>
             <article><h4 class="mono"><a href="guide.html#v1-9-0">v1.9.0</a></h4><p>内置 naidou 与 naiwa 两款离线播报模型。语音播报页支持先试听再保存，软件八页和官网采用统一视觉规范。</p></article>
             <article><h4 class="mono"><a href="guide.html#v1-7-0">v1.7.0</a></h4><p>主动赛事无线电支持关闭。HTTPS 断链可在原截止时间内重试，赛事校验保留诚实的不确定回答，ZipVoice 改进口语化单位。</p></article>
@@ -151,7 +151,7 @@
           <div class="faq"><h3>常见问题</h3>
             <details name="faq"><summary>没配 AI 能做什么？</summary><p>本地识别、离线播报、启用后的语音进站和本地主动赛事话术仍可用。常规遥测问答需要配置并启用 AI 工程师。</p></details>
             <details name="faq"><summary>为什么加满时还要指定整数升？</summary><p>iRacing 接收 1–120 的整数升指令。算得 20.3 升时，助理会报出估算值，等车手明确说「加 20 升」或「加 21 升」。</p></details>
-            <details name="faq"><summary>怎样关闭主动赛事无线电？</summary><p>在 <code>config.local.yaml</code> 中设置以下两行，保留缩进并重启。按键提问仍可使用。</p><pre><code>proactive_radio:
+            <details name="faq"><summary>怎样关闭主动赛事无线电？</summary><p>完全退出后，按<a href="guide.html#主动赛事无线电">配置说明</a>修改 <code>config.local.yaml</code>，保留缩进并重启。按键提问仍可使用。</p><pre><code>proactive_radio:
   enabled: false</code></pre></details>
             <details name="faq"><summary>与 iRacing 官方有什么关系？</summary><p>这是独立的中文社区项目，与 iRacing 官方无关。iRacing 及相关标识归各自权利人。</p></details>
           </div>

@@ -1,4 +1,4 @@
-# 提交前钥匙扫描（可选，CI 是兜底）。
+# 可选的本地提交前密钥扫描。提交前请同时运行 scripts/check_project.py。
 #
 # 安装一次即可：
 #   .\.venv\Scripts\python.exe -m pip install pre-commit
