@@ -11,7 +11,9 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
 
+  var serviceLost = false;
   async function api(path, body) {
+    if (serviceLost && body !== undefined && path !== "/api/quit") throw new Error("本地服务已断开，请重连后再试。");
     var opt = { method: body === undefined ? "GET" : "POST" };
     if (body !== undefined) {
       opt.headers = {
@@ -22,7 +24,9 @@
     }
     var res = await fetch(path, opt);
     var result = await res.json();
-    if (!res.ok || result.error) { throw new Error(result.error || "请求失败"); }
+    // A settings write can commit successfully but fail to restart the microphone.
+    var committed = path === "/api/config" && result.ok === true && result.saved;
+    if (!res.ok || (result.error && !committed)) { throw new Error(result.error || "请求失败"); }
     return result;
   }
 
@@ -101,7 +105,10 @@
   });
 
   /* ---------- 工具函数 ---------- */
-  function setText(sel, text, root) { var e = $(sel, root); if (e) { e.textContent = text; } }
+  function setText(sel, text, root) {
+    var e = $(sel, root);
+    if (e && e.textContent !== String(text)) e.textContent = text;
+  }
   function fmt(v, unit, nd) {
     if (v === null || v === undefined) return "—";
     return Number(v).toFixed(nd === undefined ? 1 : nd) + (unit || "");
@@ -143,8 +150,9 @@
     } else busSet("mic", "off", "未监听");
 
     if (!ai.enabled) busSet("ai", "off", "未启用");
-    else if (!ai.configured) busSet("ai", "warn", "待填密钥");
+    else if (!ai.configured) busSet("ai", "warn", "待配置");
     else if (ai.breaker === "open") busSet("ai", "bad", "已熔断");
+    else if (ai.breaker === "probing") busSet("ai", "warn", "重试中");
     else busSet("ai", "ok", ((st.config && st.config.ai && st.config.ai.model) || "已就绪"));
 
     var adapter = tts.adapter || "off";
@@ -152,7 +160,64 @@
     if (adapter === "off") busSet("tts", "off", "仅文字");
     else if (tts.ready) busSet("tts", "ok", (shortTts[adapter] || adapter) + " 就绪");
     else busSet("tts", "warn", (shortTts[adapter] || adapter) + " 待配置");
+    var ttsLabel = $('[data-bus="tts"] [data-bus-val]');
+    if (ttsLabel && tts.error) ttsLabel.title = tts.error;
   }
+
+  function trackWetness(t) {
+    if (t.declared_wet === true) return "湿地";
+    return t.track_wetness_label || ({ 1: "干地", 2: "干地", 3: "微湿", 4: "湿地", 5: "湿地", 6: "湿地", 7: "湿地" })[t.track_wetness] || "干湿未知";
+  }
+
+  function updateReadiness(st, hasAnswer) {
+    var ai = st.ai || {}, ptt = st.ptt || {}, tts = st.tts || {};
+    var connected = !!(st.telemetry && st.telemetry.connected);
+    var aiReady = ai.enabled && ai.configured && ai.breaker !== "open" && ai.breaker !== "probing";
+    var step = ptt.error ? "请先检查麦克风"
+      : !ai.enabled ? "开启 AI 工程师后可查询比赛数据"
+      : !ai.configured ? "请补全 AI 接口、模型和密钥"
+      : ai.breaker === "open" ? "AI 暂停服务，请测试连接或 30 秒后重试"
+      : ai.breaker === "probing" ? "AI 正在重试连接，请稍候"
+      : !connected ? "等待 iRacing 连接"
+      : !ptt.running ? "开启监听后按住说话键提问"
+      : "按住说话键，松开后发送";
+    setText("[data-dashboard-subtitle]", hasAnswer ? step :
+      st.sim ? "当前使用模拟数据，进站操作已禁用。" :
+      connected ? "已连接 iRacing，可查看比赛快照和进站服务。" : "可先检查语音输入、播报与 AI 设置。");
+    setText("[data-ptt-guide]", ptt.error ? "语音输入出错" : !ptt.running ? "监听已暂停" :
+      !aiReady ? "AI 问答当前不可用" : !connected ? "等待比赛数据" :
+      !tts.ready || !st.config.playback?.enabled ? "松开后在界面查看回答" : "松开后由 AI 回答并播报");
+
+    $("[data-answer-status]").hidden = !hasAnswer;
+    $("[data-answer-meta]").hidden = !hasAnswer;
+    var actions = $("[data-setup-actions]");
+    actions.hidden = hasAnswer;
+    if (hasAnswer) return;
+    setText(".ira-q", "还没有问答记录");
+    setText(".ira-a", step);
+    $('[data-go="asr"]', actions).hidden = !ptt.error;
+    $('[data-go="ai"]', actions).hidden = !!ptt.error || !!aiReady;
+    var tryVoice = $('[data-go="tts"]', actions);
+    tryVoice.hidden = !!ptt.error || !!(aiReady && tts.ready);
+    tryVoice.textContent = tts.adapter === "local" && tts.ready ? "试听离线语音 ↗" : "配置语音播报 ↗";
+  }
+
+  var themeRestored = false;
+  function restoreDesktopTheme(value) {
+    document.dispatchEvent(new CustomEvent("ln-restore-theme", { detail: value }));
+  }
+  document.addEventListener("change", async function (event) {
+    if (event.target.id !== "ira-theme" || !window.__state?.desktop) return;
+    var picker = event.target, value = picker.value;
+    picker.disabled = true;
+    try {
+      await api("/api/config", { patch: { ui: { theme: value } } });
+      window.__state.config.ui = { theme: value };
+    } catch (e) {
+      restoreDesktopTheme(window.__state.config.ui?.theme || "system");
+      reportError({ message: "无法保存界面主题：" + e.message });
+    } finally { picker.disabled = false; }
+  });
 
   function formatTime(seconds, decimals) {
     if (seconds === null || seconds === undefined || !Number.isFinite(Number(seconds)) || seconds < 0) return "—";
@@ -167,7 +232,7 @@
   function renderPitServices(st) {
     var t = st.telemetry || {};
     var flags = t.connected && Number.isInteger(t.pit_sv_flags) ? t.pit_sv_flags : null;
-    var key = JSON.stringify([flags, t.pit_sv_fuel, t.fast_repairs_available]);
+    var key = JSON.stringify([t.connected, flags, t.pit_sv_fuel, t.fast_repairs_available]);
     $$("[data-pit-service]").forEach(function (host) {
       if (host.dataset.key === key) return;
       host.dataset.key = key;
@@ -175,10 +240,10 @@
       host.innerHTML =
         '<div class="pit-diagram" role="group" aria-label="轮胎更换勾选状态">' +
         wheels.map(function (w, i) {
-          return '<div class="pit-wheel" data-on="' + (flags !== null && !!(flags & w[1])) + '">' +
-            "<b>" + ["FL", "FR", "RL", "RR"][i] + "</b><span>" + w[0] + " · " +
+          return '<div class="pit-wheel" data-on="' + (flags === null ? "unknown" : !!(flags & w[1])) + '">' +
+            '<b>' + w[0] + ' <span lang="en">' + ["FL", "FR", "RL", "RR"][i] + '</span></b><span>' +
             (flags === null ? "未读到" : (flags & w[1] ? "已勾选" : "不更换")) + "</span></div>" +
-            (i === 1 ? '<svg class="pit-car" viewBox="0 0 66 138" fill="none" aria-hidden="true"><path d="M17 8 24 3h18l7 5 7 28v68l-7 27H17l-7-27V36Z" stroke="currentColor"/><path d="m17 37 7-15h18l7 15-4 20H21Zm4 45h24l4 25H17Z" stroke="currentColor"/><path d="M10 59h46M10 78h46M4 126h58" stroke="currentColor"/></svg>' : "");
+            (i === 1 ? '<img class="pit-car" src="/static/gt3-outline.png" alt="" draggable="false">' : "");
         }).join("") +
         "</div>" +
         '<div class="pit-service-row"><span>加油目标</span><strong class="ira-num">' + (flags === null ? "—" : (flags & 16 ? fmt(t.pit_sv_fuel, " L", 1) : "不加油")) + "</strong></div>" +
@@ -189,8 +254,20 @@
   }
 
   function renderState(st) {
+    if (serviceLost) setServiceLost(false);
+    if (st.desktop && !themeRestored) {
+      themeRestored = true;
+      if (st.config.ui?.theme) restoreDesktopTheme(st.config.ui.theme);
+    }
     renderBus(st);
+    setText(".radio-guide", st.config.proactive_radio?.enabled === false
+      ? "主动赛事提醒已关闭" : "主动提醒 · 就位、邻车趋势、半程和方格旗");
     var tele = st.telemetry || {}, ptt = st.ptt || {}, online = !!tele.connected;
+    if (pendingPitPreview && !executionInFlight &&
+        (!online || st.sim || st.car_control?.enabled === false || st.car_control?.available === false)) {
+      invalidatePreview("进站控制不可用，请检查权限与游戏连接后重新预检。");
+      $("#debug-pit-settings").hidden = false;
+    }
     document.body.classList.toggle("desktop-shell", !!st.desktop);
     $("#ira-app").setAttribute("data-sim", online ? "online" : "offline");
     $("#connection-lost").hidden = true;
@@ -198,8 +275,7 @@
     var radio = $("[data-radio-state]");
     var activeRadio = ptt.running && !ptt.error;
     radio.dataset.radioState = activeRadio && ptt.state === "recording" ? "recording" : activeRadio ? "listening" : "off";
-    setText("[data-ptt-label]", activeRadio ? (PTT_TEXT[ptt.state] || "监听中") : "未监听");
-    setText("[data-dashboard-subtitle]", st.sim ? "当前使用模拟数据，操作结果不代表真实比赛。" : online ? "遥测已连接，你的 AI 领航员已在工程台就位。" : "打开 iRacing 后自动连接，可先配置语音、AI 与播报通道。");
+    setText("[data-ptt-label]", ptt.error ? "输入异常" : activeRadio ? (PTT_TEXT[ptt.state] || "监听中") : "未监听");
 
     var notice = $("#connection-notice");
     notice.hidden = online && !st.sim && !ptt.error;
@@ -210,11 +286,12 @@
     if (notice.textContent !== message) notice.textContent = message;
 
     setText("[data-binding]", ({ "键盘 0xA3": "右 Ctrl", "键盘 0xA2": "左 Ctrl", "键盘 0xA1": "右 Shift" })[ptt.binding_label] || ptt.binding_label || "未绑定");
-    var listen = $("#dashboard-listen");
-    if (listen.dataset.networkFailed) { delete listen.dataset.networkFailed; listen.disabled = false; }
-    if (!listen.disabled) listen.textContent = ptt.running ? "暂停监听" : "开启监听";
+    applyListenRunning(ptt.running);
+    var aiBadge = $("#ira-ai-status");
+    if (aiBadge) renderAiStatus(aiBadge, st.ai || {});
 
     var rec = st.last, ans = $(".ira-answer");
+    updateReadiness(st, !!(rec && (rec.q || rec.trace)));
     if (rec && (rec.q || rec.trace)) {
       var tr = rec.trace || {};
       var a = rec.ai_text || rec.text || rec.reason || (tr.precheck && tr.precheck.detail) || "本次没有可用回答。";
@@ -223,7 +300,8 @@
       var stateEl = $("[data-answer-status]");
       stateEl.textContent = rec.trace && rec.ok == null ? "仅预检" : rec.ok ? (rec.kind === "operation" ? "操作已完成" : "已回应") : "未能完成";
       stateEl.dataset.tone = rec.trace && rec.ok == null ? "neutral" : rec.ok ? "good" : "bad";
-      var path = rec.kind === "operation" ? "进站控制"
+      var path = rec.trace && rec.ok == null ? layerLabel(tr.route)
+        : rec.kind === "operation" ? "进站控制"
         : rec.ai_source === "model" ? "AI 工程师"
         : rec.ai_source === "learn" ? "学习库"
         : rec.layer === "safety" ? "安全边界"
@@ -242,7 +320,7 @@
     fillTile(tiles[3], "上一圈", online ? formatTime(tele.lap_last, 2) : "—", "", "最近完成的一圈");
     setText("[data-lap]", online && tele.lap != null ? tele.lap : "—");
     setText("[data-remaining]", online ? formatTime(tele.time_remain_s) : "—");
-    setText("[data-track-state]", online ? flagCn(tele.flags) + " · " + (tele.track_wetness == null ? "干湿未知" : tele.track_wetness >= 3 ? "湿地" : "干地") : "赛道状态未知");
+    setText("[data-track-state]", online ? flagCn(tele.flags) + " · " + trackWetness(tele) : "赛道状态未知");
     setText("[data-snapshot-status]", online ? (st.now || "已更新") : "尚无数据");
     renderPitServices(st);
 
@@ -283,6 +361,7 @@
 
   /* ---------- 问答记录 ---------- */
   var LAYER_LABELS = {
+    ai: "AI 工程师",
     ai_model: "AI 工程师",
     ai_learn: "学习库",
     ai_refused: "AI 拒答",
@@ -443,7 +522,7 @@
       ["圈数", "第 " + (S.lap ?? "—") + " 圈 · 剩 " + (S.laps_remain ?? "—") + " 圈"],
       ["上圈 / 最佳", fmt(S.lap_last, " s", 3) + " / " + fmt(S.lap_best, " s", 3)],
       ["后车差距", fmt(S.gap_behind_s, " s", 1)],
-      ["赛道", (S.track_wetness == null ? "—" : (S.track_wetness === 0 ? "未知" : (S.track_wetness >= 3 ? "湿" : "干"))) + " · " + flagCn(S.flags)],
+      ["赛道", trackWetness(S) + " · " + flagCn(S.flags)],
       ["事故点", S.incident_count ?? "—"]
     ];
     teleHost.innerHTML = '<div class="ira-kvgrid">' + picks.map(function (p) {
@@ -470,12 +549,23 @@
     var audition = $("[data-audition]", panel);
     var previewText = tr.text;
     var previewAt = previewGeneration;
+    var pit = tr.route === "car_control";
+    var blocked = pit && (tr.can_execute !== true || pre.state !== "hit");
+    pendingPitPreview = pit && !blocked && !tr.playback;
+    $("#debug-pit-settings").hidden = !blocked;
+    if (blocked || (pit && tr.playback)) {
+      audition.disabled = true;
+      audition.onclick = null;
+      audition.textContent = blocked ? "当前无法执行" : "再次执行前请重新预检";
+      if (!tr.playback) setText("[data-dbg-note]", pre.detail || tr.note || "请检查进站设置。", panel);
+      return;
+    }
     audition.disabled = false;
-    audition.textContent = tr.route === "car_control" ? "执行并播报（更改进站设置）" : "发送并播报";
+    audition.textContent = pit ? "执行并播报（更改进站设置）" : "发送并播报";
     audition.onclick = async function () {
       var input = $("#ira-q");
       var request = previewRequest;
-      if (executionInFlight) return;
+      if (executionInFlight || serviceLost) return;
       if (previewAt !== previewGeneration || !input || input.value.trim() !== previewText) {
         audition.disabled = true;
         setText("[data-dbg-note]", "问句已修改，请先重新点击「预检链路」。", panel);
@@ -489,12 +579,11 @@
         if (previewAt === previewGeneration && request === previewRequest) renderTrace(result);
       } catch (e) {
         reportError(e);
+        if (pit) invalidatePreview("未收到进站确认，请在游戏中核实，重新预检后再操作。");
       } finally {
         executionInFlight = false;
-        if (previewAt === previewGeneration && request === previewRequest) {
+        if (!pit && previewAt === previewGeneration && request === previewRequest) {
           audition.disabled = false;
-          audition.textContent = tr.route === "car_control" ? "执行并播报（更改进站设置）" : "发送并播报";
-        } else {
           audition.textContent = "发送并播报";
         }
       }
@@ -504,7 +593,22 @@
   var previewRequest = 0;
   var previewGeneration = 0;
   var executionInFlight = false;
+  var pendingPitPreview = false;
+  function invalidatePreview(reason) {
+    pendingPitPreview = false;
+    previewRequest++;
+    previewGeneration++;
+    var send = $("#ira-send"), audition = $("[data-audition]");
+    send.disabled = serviceLost;
+    send.textContent = "预检链路";
+    audition.disabled = true;
+    audition.onclick = null;
+    audition.textContent = "发送并播报";
+    $("#debug-pit-settings").hidden = true;
+    setText("[data-dbg-note]", reason);
+  }
   async function runQuery(text) {
+    if (serviceLost) return;
     var clean = (text || "").trim();
     if (!clean) { $("#ira-q").focus(); return; }
     if (executionInFlight) {
@@ -512,6 +616,7 @@
       return;
     }
     var request = ++previewRequest, button = $("#ira-send");
+    pendingPitPreview = false;
     $("#ira-q").value = clean;
     $("[data-audition]").disabled = true;
     button.disabled = true;
@@ -532,12 +637,7 @@
     var send = $("#ira-send");
     var input = $("#ira-q");
     input.addEventListener("input", function () {
-      previewRequest++;
-      previewGeneration++;
-      send.disabled = false;
-      send.textContent = "预检链路";
-      $("[data-audition]").disabled = true;
-      setText("[data-dbg-note]", "文字已更改，请重新预检后再执行。");
+      invalidatePreview("文字已更改，请重新预检后再执行。");
     });
     if (form) form.addEventListener("submit", function (e) { e.preventDefault(); runQuery(input.value); });
     input.addEventListener("keydown", function (e) {
@@ -646,30 +746,57 @@
   var openOverlayOnLoad = false;
   var pendingDrafts = {};
   var draftRevision = 0;
+  var settingsWrites = Promise.resolve();
+  var hintTimers = new WeakMap();
 
   function draftKey(id) {
     return id === "ira-tts-speaker" || id === "ira-tts-key" ? id + "/" + selectedTtsAdapter : id;
   }
 
+  function clearSecret(id) {
+    var el = document.getElementById(id);
+    if (el) {
+      el.value = "";
+      el.placeholder = "服务已更改，请重新输入密钥";
+    }
+    delete pendingDrafts[draftKey(id)];
+  }
+
+  function hasPendingChanges(panel) {
+    if (panel.dataset.viewPanel === "tts" && selectedTtsAdapter !== (window.__state?.config?.ai?.tts?.adapter || "local")) return true;
+    return $$("input[id],select[id],textarea[id]", panel).some(function (el) {
+      return Object.hasOwn(pendingDrafts, draftKey(el.id));
+    });
+  }
+
   function restoreDrafts(panel) {
-    var changed = false;
     $$("input[id],select[id],textarea[id]", panel).forEach(function (el) {
       var key = draftKey(el.id);
-      if (Object.hasOwn(pendingDrafts, key)) { el.value = pendingDrafts[key]; changed = true; }
+      if (Object.hasOwn(pendingDrafts, key)) el.value = pendingDrafts[key];
     });
-    if (changed) setText("[data-savehint]", "有未保存的更改", panel);
-    if (panel.dataset.viewPanel === "ai") refreshOverlayPreview(panel);
+    var hint = $("[data-savehint]", panel);
+    if (hasPendingChanges(panel)) hint.textContent = "有未保存的更改";
+    else if (hint.textContent === "有未保存的更改") hint.textContent = "";
+    if (panel.dataset.viewPanel === "ai") {
+      refreshOverlayPreview(panel);
+      applyAiModelOptions(panel, $("#ira-ai-model", panel).value);
+      refreshAiTest(panel);
+    }
+    if (panel.dataset.viewPanel === "tts") refreshTtsTest(panel);
   }
 
   async function loadSettings() {
     var generation = ++settingsGeneration;
     var activeTab = $("[data-nav][aria-current=page]");
     var id = activeTab ? activeTab.dataset.nav : "dash";
-    var st = window.__state || await api("/api/state");
+    if (serviceLost) { syncServiceControls(); return; }
     var dev;
     try { dev = await api("/api/devices"); }
-    catch (e) { dev = { inputs: [], outputs: [] }; reportError(e); }
-    if (generation !== settingsGeneration) return;
+    catch (e) { dev = { inputs: [], outputs: [], audio_error: e.message }; }
+    await settingsWrites;
+    var st = window.__state || await api("/api/state");
+    if (generation !== settingsGeneration || serviceLost) return;
+    if (!window.__state) renderState(st);
     window.__devices = dev;
     activeTab = $("[data-nav][aria-current=page]");
     if (!activeTab || activeTab.dataset.nav !== id) return;
@@ -694,24 +821,37 @@
     var revision = draftRevision;
     var ids = patch.car_control ? ["ira-cc-on", "ira-cc-verify"]
       : patch.ai && patch.ai.tts && Object.keys(patch.ai.tts).length === 1 && "radio_fx" in patch.ai.tts ? ["ira-tts-radiofx"]
-      : patch.ai && patch.ai.tts ? ["ira-tts-threads", "ira-tts-speed", "ira-tts-modeldir", "ira-tts-steps", "ira-tts-promptwav", "ira-tts-prompttext", "ira-tts-radiofx", "ira-tts-speaker", "ira-tts-url", "ira-tts-key"]
+      : patch.ai && patch.ai.tts ? ["ira-tts-local-voice", "ira-tts-threads", "ira-tts-speed", "ira-tts-modeldir", "ira-tts-steps", "ira-tts-promptwav", "ira-tts-prompttext", "ira-tts-speaker", "ira-tts-url", "ira-tts-key"]
       : patch.ai ? ["ira-ai-on", "ira-ai-preset", "ira-ai-url", "ira-ai-model", "ira-ai-key", "ira-ai-thinking"]
       : patch.overlay ? Object.keys(patch.overlay).map(function (key) { return "ira-ov-" + (key === "enabled" ? "on" : key); })
       : [];
     var submitted = {};
     ids.forEach(function (id) { var el = document.getElementById(id); if (el) submitted[draftKey(id)] = el.value; });
-    var r = await api("/api/config", { patch: patch });
+    // Rapid edits must reach the service in the same order as the controls changed.
+    var write = settingsWrites.then(async function () {
+      var result = await api("/api/config", { patch: patch });
+      if (result.ok === false) throw new Error("设置未保存");
+      var state = await api("/api/state");
+      pollGeneration++;
+      renderState(state);
+      return result;
+    });
+    settingsWrites = write.catch(function () {});
+    var r = await write;
+    if (r.error) reportError({ message: "设置已保存，监听未恢复：" + r.error });
     Object.keys(submitted).forEach(function (key) {
       if (draftRevision !== revision && pendingDrafts[key] !== undefined && pendingDrafts[key] !== submitted[key]) return;
       delete pendingDrafts[key];
     });
     if (hintEl) {
-      hintEl.textContent = "已保存" + (r.restart_hint && r.restart_hint.length
+      clearTimeout(hintTimers.get(hintEl));
+      var panel = hintEl.closest("[data-view-panel]");
+      hintEl.textContent = hasPendingChanges(panel) ? "有未保存的更改" : r.error ? "已保存，监听未恢复" : "已保存" + (r.restart_hint && r.restart_hint.length
         ? "（" + r.restart_hint.join("、") + " 重启后生效）" : "（已生效）");
-      setTimeout(function () { hintEl.textContent = note || ""; }, 2600);
+      hintTimers.set(hintEl, setTimeout(function () {
+        if (!hasPendingChanges(panel)) hintEl.textContent = note || "";
+      }, 2600));
     }
-    var st = await api("/api/state");
-    renderState(st);
   }
 
   var fieldSequence = 0;
@@ -736,8 +876,8 @@
       if (on) matched = true;
       out += '<option value="' + d.index + '"' + (on ? " selected" : "") + ">" + d.index + " · " + esc(d.name) + "</option>";
     });
-    if (named && !matched) {
-      out += '<option value="' + esc(current) + '" selected>配置值：' + esc(current) + "（当前设备列表未找到）</option>";
+    if ((named || typeof current === "number") && !matched) {
+      out += '<option value="' + esc(current) + '" selected disabled>设备不可用 · ' + esc(current) + "（请选择其他设备）</option>";
     }
     return out;
   }
@@ -749,6 +889,48 @@
     return text;
   }
 
+  function deviceHint(dev, list, fallback) {
+    if (dev.audio_error) return esc("音频设备读取失败：" + dev.audio_error);
+    if (!list || !list.length) return "未找到可用设备，请检查连接与系统权限。";
+    return fallback;
+  }
+
+  function fieldError(el, text) {
+    var field = el.closest(".ira-field");
+    if (!field) return;
+    var output = $("[data-field-error]", field);
+    if (!output && text) {
+      output = document.createElement("span");
+      output.className = "ira-hint";
+      output.dataset.fieldError = "";
+      output.setAttribute("role", "alert");
+      field.appendChild(output);
+    }
+    if (output) { output.hidden = !text; output.textContent = text; }
+  }
+
+  function bindAutoSave(el, hint, makePatch, current) {
+    var revision = 0;
+    el.onchange = async function () {
+      fieldError(el, "");
+      var patch = makePatch(el.value);
+      if (!patch) return;
+      var change = ++revision;
+      try { await save(patch, hint); }
+      catch (e) {
+        if (change !== revision) return;
+        var live = document.getElementById(el.id) || el;
+        if (current) live.value = current(window.__state.config) ?? "";
+        fieldError(live, e.message);
+        reportError(e);
+        return;
+      }
+      if (change === revision && current && el !== document.activeElement) {
+        el.value = current(window.__state.config) ?? "";
+      }
+    };
+  }
+
   function intFieldValue(el, spec) {
     var label = spec.label || "数值";
     var current = spec.current;
@@ -756,7 +938,9 @@
     var parsed = /^-?\d+$/.test(raw) ? Number(raw) : NaN;
     if (!Number.isInteger(parsed) || parsed < spec.min || parsed > spec.max) {
       if (el) el.value = String(current);
-      reportError({ message: label + "必须是 " + spec.min + "–" + spec.max + " 的整数，已恢复为 " + current });
+      var reason = label + "必须是 " + spec.min + "–" + spec.max + " 的整数，已恢复为 " + current;
+      if (el) fieldError(el, reason);
+      reportError({ message: reason });
       return null;
     }
     return parsed;
@@ -786,32 +970,46 @@
         }).join("") + "</select>", "全程本地离线识别，不上传录音到任何云端") +
       field("识别线程数", '<input class="ira-input ira-num" id="ira-asrthreads2" value="' + (a.num_threads || 4) + '" inputmode="numeric">', "留 CPU 给游戏，4 线程即可") +
       field("误触阈值（ms）", '<input class="ira-input ira-num" id="ira-hold" value="' + (p.min_hold_ms || 250) + '" inputmode="numeric">', "按住短于这个毫秒数视为误触丢弃") +
-      field("麦克风", '<select class="ira-select" id="ira-micdev2">' + deviceOptions(dev.inputs, p.input_device, "系统默认") + "</select>", "系统默认一般即可") +
+      field("麦克风", '<select class="ira-select" id="ira-micdev2">' + deviceOptions(dev.inputs, p.input_device, "系统默认") + "</select>", deviceHint(dev, dev.inputs, "设备拔出后可改选「系统默认」。")) +
+      '<div class="ira-row"><button class="ira-btn" type="button" id="ira-level-test">测电平 2 秒</button>' +
+      '<button class="ira-btn" type="button" id="ira-simulate">试录转写 2 秒</button></div>' +
+      '<p class="ira-hint">测试音频只在本地处理，不发送给 AI，不执行进站操作。</p>' +
+      '<div class="ira-row"><meter id="ira-level" min="0" max="100" value="0" aria-label="试录峰值电平"></meter>' +
+      '<span class="ira-hint" role="status" id="ira-trial-output">点击测试后，请对着麦克风说话。</span>' +
+      '<button class="text-button" type="button" id="ira-trial-preview" hidden>用这段文字预检 ↗</button></div>' +
       '</section><section class="ira-card ira-form"><h2>按住说话（PTT）</h2>' +
       field("PTT 说话键", '<div class="ira-inline"><input class="ira-input ira-num" id="ira-vk" value="' + esc(st.ptt.binding_label) + '" readonly><button class="ira-btn" type="button" id="ira-capture">采集键盘键</button></div>', "支持键盘、鼠标侧键和方向盘按钮；游戏全屏/前台时均有效") +
       field("方向盘按钮", '<div class="ira-row"><button class="ira-btn" type="button" id="ira-wheel-capture">采集方向盘按钮</button></div>', '<span id="ira-wheel-devices">' + wheelDeviceText(dev) + "</span>") +
+      field("下次启动时", '<select class="ira-select" id="ira-startup-listen"><option value="auto">自动开启监听</option>' +
+        '<option value="manual"' + (st.config.ui?.auto_listen === false ? " selected" : "") + '>手动开启监听</option></select>',
+        "选择手动后，下次启动不会试录或开启监听。当前监听状态保持不变。") +
       '<div class="ira-metarow"><button class="ira-btn ira-btn-primary" type="button" id="ira-listen-toggle">' +
       (st.ptt.running ? "停止监听" : "启动监听") + "</button>" +
-      '<button class="ira-btn" type="button" id="ira-simulate">模拟按下 2 秒（真录音）</button></div></section></div>';
+      '</div><p class="ira-hint">开启监听时会在本地试录约 0.3 秒检查设备。</p></section></div>';
 
-    $("#ira-asrmodel2", panel).onchange = function () { save({ asr: { model: this.value } }, hint); };
-    $("#ira-asrthreads2", panel).onchange = function () {
-      var v = intFieldValue(this, { label: "识别线程数", min: 1, max: 16, current: a.num_threads || 4 });
-      if (v !== null) save({ asr: { num_threads: v } }, hint);
-    };
-    $("#ira-micdev2", panel).onchange = function () { save({ ptt: { input_device: deviceValue(this.value) } }, hint); };
-    $("#ira-hold", panel).onchange = function () {
-      var v = intFieldValue(this, { label: "误触阈值", min: 50, max: 8000, current: p.min_hold_ms || 250 });
-      if (v !== null) save({ ptt: { min_hold_ms: v } }, hint);
-    };
+    bindAutoSave($("#ira-startup-listen", panel), hint,
+      value => ({ ui: { auto_listen: value === "auto" } }),
+      cfg => cfg.ui?.auto_listen === false ? "manual" : "auto");
+    bindAutoSave($("#ira-asrmodel2", panel), hint,
+      value => ({ asr: { model: value } }), cfg => cfg.asr.model);
+    bindAutoSave($("#ira-asrthreads2", panel), hint, function () {
+      var v = intFieldValue($("#ira-asrthreads2", panel), { label: "识别线程数", min: 1, max: 16, current: window.__state.config.asr.num_threads || 4 });
+      return v === null ? null : { asr: { num_threads: v } };
+    }, cfg => cfg.asr.num_threads);
+    bindAutoSave($("#ira-micdev2", panel), hint,
+      value => ({ ptt: { input_device: deviceValue(value) } }), cfg => cfg.ptt.input_device);
+    bindAutoSave($("#ira-hold", panel), hint, function () {
+      var v = intFieldValue($("#ira-hold", panel), { label: "误触阈值", min: 50, max: 8000, current: window.__state.config.ptt.min_hold_ms || 250 });
+      return v === null ? null : { ptt: { min_hold_ms: v } };
+    }, cfg => cfg.ptt.min_hold_ms);
     $("#ira-capture", panel).onclick = async function () {
       var btn = this;
       btn.disabled = true; btn.textContent = "按键中…（6 秒内按一下）";
       try {
         var got = await api("/api/ptt/capture", { timeout_s: 6, kind: "keyboard" });
         if (got && got.vk) {
-          $("#ira-vk", panel).value = got.name + "（0x" + got.vk.toString(16).toUpperCase() + "）";
           await save({ ptt: { vk: got.vk, binding: null } }, hint);
+          $("#ira-vk", panel).value = window.__state.ptt.binding_label;
         }
       } finally { btn.disabled = false; btn.textContent = "采集键盘键"; }
     };
@@ -820,8 +1018,8 @@
       btn.disabled = true; btn.textContent = "8 秒内按一下方向盘按钮";
       try {
         var got = await api("/api/ptt/capture", { kind: "wheel", timeout_s: 8 });
-        $("#ira-vk", panel).value = got.name;
         await save({ ptt: { binding: got.binding } }, hint);
+        $("#ira-vk", panel).value = window.__state.ptt.binding_label;
       } finally { btn.disabled = false; btn.textContent = "采集方向盘按钮"; }
     };
     $("#ira-listen-toggle", panel).onclick = async function () {
@@ -834,18 +1032,49 @@
       finally { btn.disabled = false; }
       loadSettings();
     };
-    $("#ira-simulate", panel).onclick = async function () {
-      var btn = this;
-      btn.disabled = true; btn.textContent = "按住 2 秒…（对着麦克风说话）";
+    var trial = $("#ira-simulate", panel), levelTest = $("#ira-level-test", panel);
+    var preview = $("#ira-trial-preview", panel);
+    trial.onclick = levelTest.onclick = async function () {
+      var levelOnly = this === levelTest, meter = $("#ira-level", panel), output = $("#ira-trial-output", panel);
+      trial.disabled = levelTest.disabled = true;
+      preview.hidden = true;
+      preview.onclick = null;
+      meter.value = 0;
+      output.textContent = "正在试录，请对着麦克风说话…";
       try {
-        var r = await api("/api/ptt/simulate", { seconds: 2 });
-        if (r.error) reportError({ message: r.error });
-      } finally { btn.disabled = false; btn.textContent = "模拟按下 2 秒（真录音）"; }
+        await settingsWrites;
+        var r = await api("/api/ptt/simulate", { seconds: 2, level_only: levelOnly });
+        applyListenRunning(r.running);
+        meter.value = r.level || 0;
+        output.textContent = "峰值 " + meter.value + "%" +
+          (levelOnly ? (meter.value ? "" : " · 未检测到声音") : " · " + (r.text || "未识别到语音"));
+        if (!levelOnly && r.text?.trim()) {
+          preview.hidden = false;
+          preview.onclick = function () {
+            showView("debug", true);
+            runQuery(r.text);
+          };
+        }
+      } catch (e) { output.textContent = "试录失败：" + e.message; }
+      finally { trial.disabled = levelTest.disabled = false; if (serviceLost) syncServiceControls(); }
     };
   }
 
   /* ---------- 语音播报（统一 TTS 引擎 + 音量 + 输出设备） ---------- */
   var selectedTtsAdapter = null;
+
+  function refreshTtsTest(panel) {
+    var button = $("#ira-tts-test", panel);
+    var state = window.__state;
+    if (!button || !state) return;
+    var cloud = ["openai", "doubao"].includes(selectedTtsAdapter);
+    var reason = selectedTtsAdapter === "off" ? "请选择语音引擎后试听。"
+      : cloud && hasPendingChanges(panel) ? "请先保存云端播报设置，再试听当前服务。"
+      : cloud && !state.tts?.ready ? state.tts?.error || "云端播报尚未配置完整。"
+      : state.config.playback?.enabled === false ? "播放已关闭，请先开启音频播放。" : "";
+    button.disabled = serviceLost || !!reason || !!button.dataset.playing;
+    if (reason || !button.dataset.playing) setText("#ira-tts-out", reason, panel);
+  }
 
   function renderTtsPanel(st, dev) {
     var panel = $('[data-view-panel="tts"]');
@@ -860,18 +1089,19 @@
     var adapterReady = adapter === activeAdapter && !!ttsSt.ready;
     selectedTtsAdapter = adapter;
 
-    var statusTone = adapter === "off" ? "neutral" : (adapterReady ? "ok" : "warn");
-    var statusBanner = adapter === "off"
-      ? "当前为仅文字模式：回答会实时显示在主界面与游戏内 Overlay，不播放语音。"
-      : adapter !== activeAdapter
-        ? "当前比赛播报仍使用 " + esc(TTS_LABELS[activeAdapter] || activeAdapter) + "。保存后应用选定引擎。"
+    var changedAdapter = adapter !== activeAdapter;
+    var statusTone = changedAdapter ? "warn" : adapter === "off" ? "neutral" : (adapterReady ? "ok" : "warn");
+    var statusBanner = changedAdapter
+      ? "当前比赛播报仍使用 " + esc(TTS_LABELS[activeAdapter] || activeAdapter) + "。保存后切换为" + esc(TTS_LABELS[adapter]) + "。"
+      : adapter === "off"
+        ? "当前为仅文字模式，回答显示在主界面与游戏内 Overlay，不播放语音。"
         : adapter === "local"
         ? (adapterReady
             ? "本地离线 ZipVoice 已就绪 · " + esc(savedLocalVoice) + "。模型目录：" + esc(ttsSt.model_dir || "models/tts")
             : "本地离线模型尚未就绪：" + esc(ttsSt.error || "请将模型放入 models/tts/"))
         : (adapterReady
             ? esc(TTS_LABELS[adapter] || adapter) + "已就绪，可直接点击下方试听。"
-            : esc(TTS_LABELS[adapter] || adapter) + "配置未完整，请补充密钥与音色后保存。");
+            : esc(ttsSt.error || "配置未完整，请补充密钥与音色后保存。"));
 
     var adapters = [
       { key: "local", title: "本地离线 ZipVoice", tag: "推荐", desc: "纯 CPU 离线合成，免 API Key，零云端延迟波动" },
@@ -909,25 +1139,25 @@
     } else if (adapter === "doubao") {
       engineFields = '<div class="ai-form-grid">' +
         field("音色 ID（speaker）", '<input class="ira-input" id="ira-tts-speaker" value="' + esc(ttsCfg.speaker || "") + '" placeholder="例如 multi_female_xiaohe_taiwan_v3_uranus_bigtts">', "填写火山引擎豆包语音合成音色 ID") +
-        field("语音 API Key", '<input class="ira-input" id="ira-tts-key" type="password" autocomplete="off" placeholder="' + (ttsCfg.api_key_set ? "已配置，留空不修改" : "粘贴豆包语音 API Key") + '">', "仅在当前运行期间有效，退出后需重新输入") +
+        field("语音 API Key", '<input class="ira-input" id="ira-tts-key" type="password" autocomplete="off" placeholder="' + (!changedAdapter && ttsCfg.api_key_set ? "已配置，留空不修改" : "粘贴豆包语音 API Key") + '">', "仅在当前运行期间有效，退出后需重新输入") +
         "</div>";
     } else if (adapter === "openai") {
       engineFields = '<div class="ai-form-grid">' +
         field("服务地址", '<input class="ira-input" id="ira-tts-url" value="' + esc(ttsCfg.base_url || "") + '" placeholder="https://api.openai.com/v1">', "按 POST {base_url}/audio/speech 协议调用") +
         field("音色名称（voice）", '<input class="ira-input" id="ira-tts-speaker" value="' + esc(ttsCfg.voice || ttsCfg.speaker || "") + '" placeholder="例如 alloy / nova">', "填写接口支持的音色名") +
-        field("语音 API Key", '<input class="ira-input" id="ira-tts-key" type="password" autocomplete="off" placeholder="' + (ttsCfg.api_key_set ? "已配置，留空不修改" : "粘贴服务 API Key") + '">', "与大模型密钥独立，仅在当前运行期间有效") +
+        field("语音 API Key", '<input class="ira-input" id="ira-tts-key" type="password" autocomplete="off" placeholder="' + (!changedAdapter && ttsCfg.api_key_set && !pendingDrafts["ira-tts-url"] ? "已配置，留空不修改" : "粘贴服务 API Key") + '">', "与大模型密钥独立，修改服务地址会清空密钥草稿") +
         "</div>";
     } else {
       engineFields = '<p class="ira-hint">关闭语音播报后，AI 工程师的回答与进站反馈仍会实时显示在控制台和游戏内 Overlay 中。</p>';
     }
 
     var volPct = Math.round((pb.volume == null ? 1 : pb.volume) * 100);
-    var flowTtsLabel = TTS_LABELS[adapter] || adapter;
+    var flowTtsLabel = TTS_LABELS[activeAdapter] || activeAdapter;
     var radioFxOn = !!ttsCfg.radio_fx;
 
     stack.innerHTML =
       '<section class="ira-card tts-engines">' +
-      '  <div class="section-header"><h2>语音合成引擎</h2><span class="ira-badge" data-tone="' + (adapter === "off" ? "neutral" : (adapterReady ? "good" : "warn")) + '">' + (adapter === "off" ? "仅文字" : (adapterReady ? "通道就绪" : "待配置")) + '</span></div>' +
+      '  <div class="section-header"><h2>语音合成引擎</h2><span class="ira-badge" data-tone="' + (adapterReady ? "good" : statusTone) + '">' + (changedAdapter ? "待保存" : adapter === "off" ? "仅文字" : adapterReady ? "通道就绪" : "待配置") + '</span></div>' +
       '  <div class="ira-notice" data-tone="' + statusTone + '">' + statusBanner + '</div>' +
       '  <div class="tts-adapter-grid" role="radiogroup" aria-label="语音合成引擎">' +
       adapters.map(function (item) {
@@ -947,7 +1177,7 @@
       '  <div class="section-header"><h2>输出设备与音量</h2><span class="ira-meta">更改后自动保存</span></div>' +
       '  <div class="ira-form">' +
       field("主音量", '<div class="range-wrap"><input class="ira-range" type="range" id="ira-vol" min="0" max="100" value="' + volPct + '"><span class="ira-rangeval ira-num"><span id="ira-volval">' + volPct + '</span> %</span></div>', "对齐游戏内发动机与环境音量用") +
-      field("播报输出设备", '<select class="ira-select" id="ira-outdev2">' + deviceOptions(dev.outputs, pb.device, "系统默认") + "</select>", "选择比赛佩戴的耳机或声卡，和游戏同路输出最省事") +
+      field("播报输出设备", '<select class="ira-select" id="ira-outdev2">' + deviceOptions(dev.outputs, pb.device, "系统默认") + "</select>", deviceHint(dev, dev.outputs, "选择比赛使用的耳机或声卡，设备拔出后可改选「系统默认」。")) +
       field("车队无线电音效（Team Radio）", '<select class="ira-select" id="ira-tts-radiofx">' +
         '<option value="off"' + (!radioFxOn ? " selected" : "") + '>关闭 · 高清原声干声</option>' +
         '<option value="on"' + (radioFxOn ? " selected" : "") + '>开启 · 模拟车队无线电频段与电台按键音</option>' +
@@ -958,15 +1188,18 @@
       '    <span class="ira-node hot">PTT 按住</span><span class="ira-arrow">→</span>' +
       '    <span class="ira-node">SenseVoice 本地识别</span><span class="ira-arrow">→</span>' +
       '    <span class="ira-node">AI 工程师 / 进站控制</span><span class="ira-arrow">→</span>' +
-      '    <span class="ira-node ok">' + esc(flowTtsLabel) + '</span><span class="ira-arrow">→</span>' +
-      (radioFxOn ? '    <span class="ira-node hot">Team Radio</span><span class="ira-arrow">→</span>' : "") +
-      '    <span class="ira-node ok">耳机输出</span>' +
+      '    <span class="ira-node">' + esc(flowTtsLabel) + '</span>' +
+      (ttsSt.ready && pb.enabled !== false ?
+        (radioFxOn ? '<span class="ira-arrow">→</span><span class="ira-node hot">Team Radio</span>' : "") +
+        '<span class="ira-arrow">→</span><span class="ira-node ok">耳机输出</span>' : "") +
       '  </div>' +
-      '  <p class="ira-hint radio-setting-hint">主动赛事无线电可在 <code>config.local.yaml</code> 中通过 <code>proactive_radio.enabled</code> 设置，重启后生效。</p>' +
+      '  <p class="ira-hint radio-setting-hint">主动赛事无线电当前' + (st.config.proactive_radio?.enabled === false ? "关闭" : "开启") +
+      '，需本地语音与播放均开启。若要关闭，在 <code>config.local.yaml</code> 中设置以下两行并重启。</p>' +
+      '  <pre class="ira-hint"><code>proactive_radio:\n  enabled: false</code></pre>' +
       '  <hr class="ira-hr">' +
       '  <div class="ira-switchrow">' +
       '    <div><div style="font-size:13.5px;color:var(--ink)">播报时自动静麦（防音频回环）</div>' +
-      '    <span class="ira-hint">固定开启：未按 PTT 不开麦，播报期间忽略按键，避免扬声器声音回灌形成循环触发。</span></div>' +
+      '    <span class="ira-hint">开启监听时在本地试录约 0.3 秒检查设备。按住说话键或点击试录才采集语音，播报期间忽略按键。</span></div>' +
       '    <span class="ira-badge" data-tone="good">已保护</span>' +
       '  </div>' +
       '</section>' +
@@ -987,9 +1220,10 @@
 
     $$("[data-tts-choice]", panel).forEach(function (btn) {
       btn.onclick = function () {
+        if (selectedTtsAdapter !== btn.dataset.ttsChoice) clearSecret("ira-tts-key");
         selectedTtsAdapter = btn.getAttribute("data-tts-choice");
         var sample = $("#ira-tts-sample", panel).value;
-        renderTtsPanel(st, dev);
+        renderTtsPanel(window.__state || st, dev);
         $("#ira-tts-sample", panel).value = sample;
         restoreDrafts(panel);
         $('[data-tts-choice="' + selectedTtsAdapter + '"]', panel).focus({ preventScroll: true });
@@ -1040,7 +1274,7 @@
       saveBtn.disabled = true;
       try {
         await save({ ai: { tts: t } }, hint, "语音合成设置");
-        selectedTtsAdapter = null;
+        if (selectedTtsAdapter === t.adapter) selectedTtsAdapter = null;
         await loadSettings();
       } catch (e) {
         reportError(e);
@@ -1064,6 +1298,7 @@
       var sample = text ? { text: text } : {};
       if (localVoice) sample.local_voice = localVoice.value;
       btn.disabled = true;
+      btn.dataset.playing = "1";
       if (out) out.textContent = "正在合成并播报…";
       try {
         var r = await api("/api/ai/tts/test", sample);
@@ -1075,14 +1310,21 @@
       } catch (e) {
         if (out) out.textContent = "失败：" + e.message;
       } finally {
-        btn.disabled = false;
+        delete btn.dataset.playing;
+        if (serviceLost || (!localVoice && hasPendingChanges(panel))) refreshTtsTest(panel);
+        else btn.disabled = false;
       }
     };
 
     var vol = $("#ira-vol", panel);
     vol.oninput = function () { setText("#ira-volval", this.value, panel); };
-    vol.onchange = function () { save({ playback: { volume: parseInt(this.value, 10) / 100 } }, hint); };
-    $("#ira-outdev2", panel).onchange = function () { save({ playback: { device: deviceValue(this.value) } }, hint); };
+    bindAutoSave(vol, hint, value => ({ playback: { volume: Number(value) / 100 } }), cfg => {
+      var pct = Math.round(cfg.playback.volume * 100);
+      setText("#ira-volval", pct, panel);
+      return pct;
+    });
+    bindAutoSave($("#ira-outdev2", panel), hint,
+      value => ({ playback: { device: deviceValue(value) } }), cfg => cfg.playback.device);
     var radioSel = $("#ira-tts-radiofx", panel);
     if (radioSel) {
       radioSel.onchange = async function () {
@@ -1143,8 +1385,16 @@
       input.hidden = true;
       input.value = select.value;
       pendingDrafts["ira-ai-model"] = select.value;
+      refreshAiTest(panel);
       setText("[data-savehint]", "已选择模型，点「保存模型设置」生效", panel);
     };
+  }
+
+  function renderAiStatus(badge, status) {
+    badge.dataset.tone = !status.enabled ? "neutral" : !status.configured ? "warn" : status.available ? "good" : "bad";
+    badge.textContent = !status.enabled ? "未启用" : !status.configured ? "待配置接口、模型或密钥" :
+      status.breaker === "probing" ? "正在重试连接" : status.available ? "已就绪" :
+      status.breaker === "open" ? "已熔断，可测试连接或 30 秒后重试" : "暂不可用";
   }
 
   function renderAiPanel(st) {
@@ -1157,9 +1407,6 @@
     var card = $(".ira-card", panel);
     if (!card) return;
 
-    var statusTone = !a.enabled ? "neutral" : (s.configured ? (s.available ? "good" : "bad") : "warn");
-    var statusText = !a.enabled ? "未启用"
-      : (s.configured ? (s.available ? "已就绪" : "已熔断（连续超时）") : "待配置 API Key");
     var thinkingOff = a.thinking_mode !== "low";
     var ovOpacity = Math.round((ov.opacity == null ? 0.85 : ov.opacity) * 100);
     var ovCorner = ov.corner || "top-right";
@@ -1180,7 +1427,7 @@
     card.innerHTML =
       '<div class="ai-status-bar">' +
       '  <div class="ai-status-bar-left">' +
-      '    <span class="ira-badge" data-tone="' + statusTone + '">' + esc(statusText) + '</span>' +
+      '    <span class="ira-badge" id="ira-ai-status"></span>' +
       '    <span class="ira-meta">全部赛场问答直达大模型结合实时遥测回答；安全红线与进站改车仍在本地严格拦截。</span>' +
       '  </div>' +
       '  <button type="button" class="text-button" id="ira-go-tts">语音播报设置 ↗</button>' +
@@ -1220,10 +1467,10 @@
       '<p class="ira-hint">清空后将移除所有已确认的复用回答与条件模板，不影响大模型配置。</p>' +
       '<div class="ira-row settings-actions"><button class="ira-btn danger-button" id="ira-learn-clear" type="button">清空学习库</button><span class="ira-savehint" id="ira-learn-out" role="status"></span></div></details>';
 
+    renderAiStatus($("#ira-ai-status", panel), s);
     var goTts = $("#ira-go-tts", panel);
     if (goTts) goTts.onclick = function () { showView("tts"); };
     bindAiPanel(panel, hint);
-    applyAiModelOptions(panel, a.model || "");
     bindOverlaySettings(panel, ov);
     renderAiReview();
   }
@@ -1241,23 +1488,43 @@
     return { ai: p };
   }
 
+  var aiTestGeneration = 0;
+  function refreshAiTest(panel) {
+    var button = $("#ira-ai-test", panel);
+    if (!button) return;
+    aiTestGeneration++;
+    var saved = window.__state?.config?.ai || {};
+    var draft = aiPatchFromPanel(panel).ai;
+    var changed = draft.provider !== (saved.provider || "custom") ||
+      draft.base_url !== (saved.base_url || "").trim() || draft.model !== (saved.model || "") ||
+      draft.enabled !== !!saved.enabled || draft.thinking_mode !== (saved.thinking_mode || "off") || !!draft.api_key;
+    button.disabled = changed || serviceLost;
+    setText("#ira-ai-testout", changed ? "请先保存模型设置，再测试连接。" : "", panel);
+    if (draft.provider !== (saved.provider || "custom") || draft.base_url !== (saved.base_url || "").trim()) {
+      $("#ira-ai-key", panel).placeholder = "服务已更改，请重新输入密钥";
+    }
+  }
+
   function bindAiPanel(panel, hint) {
     var preset = $("#ira-ai-preset", panel);
     if (preset) {
       preset.addEventListener("change", function () {
         var p = AI_PRESETS.filter(function (x) { return x.key === preset.value; })[0];
         if (!p) return;
+        clearSecret("ira-ai-key");
         if (p.url) { $("#ira-ai-url", panel).value = p.url; pendingDrafts["ira-ai-url"] = p.url; }
-        if (p.model) { $("#ira-ai-model", panel).value = p.model; pendingDrafts["ira-ai-model"] = p.model; }
+        if (p.key !== "custom") { $("#ira-ai-model", panel).value = p.model; pendingDrafts["ira-ai-model"] = p.model; }
         draftRevision += 1;
         setText("[data-savehint]", "已选择服务商，点「保存模型设置」生效", panel);
         bumpAiModelsGeneration();
         applyAiModelOptions(panel, $("#ira-ai-model", panel).value);
+        refreshAiTest(panel);
       });
     }
     var urlInput = $("#ira-ai-url", panel);
     if (urlInput) {
-      urlInput.addEventListener("change", function () {
+      urlInput.addEventListener("input", function () {
+        clearSecret("ira-ai-key");
         bumpAiModelsGeneration();
         applyAiModelOptions(panel, $("#ira-ai-model", panel).value);
       });
@@ -1270,8 +1537,9 @@
         var gen = aiModelsGeneration;
         var savedUrl = ($("#ira-ai-url", panel) || {}).value || "";
         var committedUrl = ((((window.__state || {}).config || {}).ai || {}).base_url) || "";
-        if (savedUrl.trim() !== committedUrl.trim()) {
-          if (out) out.textContent = "地址还没保存：请先点击「保存模型设置」再拉取模型列表。";
+        var savedProvider = window.__state?.config?.ai?.provider || "custom";
+        if (savedUrl.trim() !== committedUrl.trim() || preset.value !== savedProvider || $("#ira-ai-key", panel).value.trim()) {
+          if (out) out.textContent = "服务商、密钥或地址还没保存，请先保存模型设置再拉取模型列表。";
           return;
         }
         modelsBtn.disabled = true;
@@ -1299,18 +1567,30 @@
       });
     }
     $("#ira-ai-save", panel).onclick = async function () {
+      this.disabled = true;
       try { await save(aiPatchFromPanel(panel), hint, "AI 设置"); await loadSettings(); }
       catch (e) { reportError(e); }
+      finally { this.disabled = false; }
     };
     $("#ira-ai-test", panel).onclick = async function () {
+      refreshAiTest(panel);
+      if (this.disabled) return;
+      var generation = aiTestGeneration;
+      var saved = window.__state.config.ai;
+      var target = (saved.base_url || "未配置接口") + " · " + (saved.model || "未指定模型");
+      this.disabled = true;
       var out = $("#ira-ai-testout", panel);
-      out.textContent = "测试中…";
+      out.textContent = "测试中 · " + target;
       try {
         var r = await api("/api/ai/test", {});
-        out.textContent = r.ok
-          ? ("连通，往返 " + r.latency_ms + " ms" + (r.latency_ms > 1500 ? "（偏慢，建议换低延迟模型）" : ""))
-          : ("失败：" + (r.error || "未知错误"));
-      } catch (e) { out.textContent = "失败：" + e.message; }
+        if (generation !== aiTestGeneration) return;
+        out.textContent = target + (r.ok ? " · 连通，往返 " + r.latency_ms + " ms" : " · 失败：" + (r.error || "未知错误"));
+        poll();
+      } catch (e) {
+        if (generation === aiTestGeneration) out.textContent = target + " · 失败：" + e.message;
+      } finally {
+        if (generation === aiTestGeneration) this.disabled = serviceLost;
+      }
     };
     $("#ira-learn-clear", panel).onclick = async function () {
       if (!confirm("确定清空学习库？已沉淀的问答会被删除。")) return;
@@ -1579,11 +1859,13 @@
 
   function chooseCommand(index) {
     var options = $$("button", commandResults);
-    if (!options.length) return;
+    if (!options.length) { commandInput.removeAttribute("aria-activedescendant"); return; }
     commandIndex = (index + options.length) % options.length;
     options.forEach(function (button, i) {
       button.dataset.selected = String(i === commandIndex);
+      button.setAttribute("aria-selected", String(i === commandIndex));
     });
+    commandInput.setAttribute("aria-activedescendant", options[commandIndex].id);
     if (command.open) options[commandIndex].scrollIntoView({ block: "nearest" });
   }
 
@@ -1607,9 +1889,12 @@
       return tab.textContent.trim().toLocaleLowerCase().includes(query);
     }).map(function (tab) { return [tab.dataset.nav, tab.textContent.trim()]; });
     if (text) matches.push(["ask", "在文字试问中打开「" + text + "」"]);
-    commandResults.replaceChildren(...matches.map(function (item) {
+    commandResults.replaceChildren(...matches.map(function (item, index) {
       var button = document.createElement("button");
       button.type = "button";
+      button.id = "ira-command-option-" + index;
+      button.setAttribute("role", "option");
+      button.tabIndex = -1;
       button.className = "ira-btn quiet";
       button.textContent = item[1];
       button.onclick = function () { runCommand(item[0]); };
@@ -1627,6 +1912,7 @@
     renderCommands();
     command.showModal();
     commandTrigger.setAttribute("aria-expanded", "true");
+    commandInput.setAttribute("aria-expanded", "true");
     commandInput.focus();
   }
   commandTrigger.onclick = function () { openCommand(commandTrigger); };
@@ -1643,15 +1929,55 @@
   });
   command.addEventListener("close", function () {
     commandTrigger.setAttribute("aria-expanded", "false");
+    commandInput.setAttribute("aria-expanded", "false");
+    commandInput.removeAttribute("aria-activedescendant");
     if (commandOpener) commandOpener.focus({ preventScroll: true });
     commandOpener = null;
   });
-  ["#ira-about-open", "#ira-nav-about"].forEach(function (selector) {
+  var updateButton = $("#ira-check-update");
+  var updateLink = $("#ira-update-link");
+  var releases = "https://github.com/xxushengcchen/LittleNavigator/releases/";
+  async function checkForUpdate() {
+    if (updateButton.disabled) return;
+    updateButton.disabled = true;
+    updateButton.textContent = "检查中…";
+    updateLink.hidden = true;
+    updateLink.removeAttribute("href");
+    setText("#ira-update-status", "正在连接 GitHub，查询最新正式版…");
+    try {
+      var result = await api("/api/updates/check", {});
+      if (!result.ok || !/^\d+\.\d+\.\d+$/.test(result.latest)) {
+        throw new Error("未能读取正式版信息，请稍后重试。");
+      }
+      if (result.available) {
+        setText("#ira-update-status", "发现新版本 v" + result.latest + "。请在 GitHub 下载新版安装包，退出软件后再安装。");
+        updateLink.href = releases + "tag/v" + result.latest;
+        updateLink.textContent = "前往下载 v" + result.latest + " ↗";
+        updateLink.hidden = false;
+      } else {
+        setText("#ira-update-status", result.current === result.latest
+          ? "已是最新正式版 v" + result.latest + "。"
+          : "当前版本高于 GitHub 正式版 v" + result.latest + "，无需更新。");
+      }
+      updateButton.textContent = "重新检查";
+    } catch (e) {
+      setText("#ira-update-status", e instanceof TypeError ? "无法连接本地服务，请稍后重试。" : e.message);
+      updateLink.href = releases + "latest";
+      updateLink.textContent = "查看 GitHub 发布页 ↗";
+      updateLink.hidden = false;
+      updateButton.textContent = "重试";
+    } finally {
+      updateButton.disabled = false;
+    }
+  }
+  updateButton.addEventListener("click", checkForUpdate);
+  ["#ira-about-open", "#ira-nav-about", "#ira-nav-update"].forEach(function (selector) {
     $(selector).addEventListener("click", function () {
       var onDrawer = document.body.classList.contains("nav-open");
       aboutOpener = onDrawer ? $("#nav-toggle") : this;
       if (onDrawer) closeNav();
       about.showModal();
+      if (selector === "#ira-nav-update") checkForUpdate();
     });
   });
   about.addEventListener("close", function () { aboutOpener?.focus(); });
@@ -1668,9 +1994,13 @@
   $("#ira-main").addEventListener("input", function (event) {
     draftRevision += 1;
     var el = event.target, panel = el.closest("[data-view-panel]");
-    if (el.id && panel && ["ai", "pit", "tts"].indexOf(panel.dataset.viewPanel) >= 0 && !el.readOnly && el.id !== "ira-tts-sample" && el.id !== "ira-vol") {
+    if (el.id && panel && ["ai", "pit", "tts"].indexOf(panel.dataset.viewPanel) >= 0 && !el.readOnly &&
+        !["ira-tts-sample", "ira-vol", "ira-outdev2", "ira-tts-radiofx", "ira-ov-layout", "ira-ai-model-select"].includes(el.id)) {
+      if (el.id === "ira-tts-url") clearSecret("ira-tts-key");
       pendingDrafts[draftKey(el.id)] = el.value;
       setText("[data-savehint]", "有未保存的更改", panel);
+      if (el.id.startsWith("ira-ai-")) refreshAiTest(panel);
+      if (el.id.startsWith("ira-tts-")) refreshTtsTest(panel);
     }
   });
 
@@ -1757,31 +2087,63 @@
   paintIcons(document);
   showView(tabs.some(function (b) { return b.dataset.nav === location.hash.slice(1); }) ? location.hash.slice(1) : "dash");
 
+  function syncServiceControls() {
+    if (!serviceLost) {
+      $$("[data-network-failed]").forEach(function (el) { el.disabled = false; delete el.dataset.networkFailed; });
+      return;
+    }
+    var controls = "#dashboard-listen,#ira-listen-toggle,#ira-send,[data-q],#ira-export-logs,#stats-refresh," +
+      "#ira-panel-asr :is(input,select,button),#ira-panel-tts :is(input,select,button)," +
+      "#ira-panel-ai :is(input,select,button):not(#ira-go-tts),#ira-panel-pit :is(input,select,button)";
+    $$(controls).forEach(function (el) {
+      if (el.disabled) return;
+      el.dataset.networkFailed = "1";
+      el.disabled = true;
+    });
+  }
+  function setServiceLost(failed) {
+    if (failed === serviceLost) { syncServiceControls(); return; }
+    if (failed && window.__state) {
+      renderState(Object.assign({}, window.__state, { telemetry: { connected: false } }));
+    }
+    serviceLost = failed;
+    $("#connection-lost").hidden = !failed;
+    if (failed) {
+      $("#ira-app").setAttribute("data-sim", "offline");
+      $("#connection-notice").hidden = true;
+      setText(".ira-session", "服务连接已断开");
+      setText("[data-dashboard-subtitle]", "本地服务连接中断，恢复前暂不可操作。");
+      setText("[data-ptt-label]", "状态未知");
+      setText("[data-ptt-guide]", "等待重新连接");
+      ["link", "mic", "ai", "tts"].forEach(function (k) { busSet(k, "off", "状态未知"); });
+      invalidatePreview("服务已断开，重新连接后请再次预检。");
+    } else {
+      $("#ira-send").disabled = false;
+      var tab = $("[data-nav][aria-current=page]");
+      if (tab && ["asr", "tts", "ai", "pit"].includes(tab.dataset.nav)) loadSettings();
+    }
+    syncServiceControls();
+  }
+
   var wheelRefreshAt = 0;
+  async function refreshWheels() {
+    var wheels;
+    try { wheels = await api("/api/wheels"); }
+    catch (e) { wheels = { wheel_error: "方向盘设备读取失败：" + e.message }; }
+    var hint = $("#ira-wheel-devices");
+    if (hint) hint.innerHTML = wheelDeviceText(wheels);
+  }
+  var pollGeneration = 0;
   async function poll() {
-    try {
-      renderState(await api("/api/state"));
-      paintIcons(document);
-      var asrTab = $("#ira-tab-asr");
-      if (asrTab && asrTab.getAttribute("aria-current") === "page" && Date.now() - wheelRefreshAt > 3000) {
-        wheelRefreshAt = Date.now();
-        var wheels = await api("/api/wheels");
-        var hint = $("#ira-wheel-devices");
-        if (hint) hint.innerHTML = wheelDeviceText(wheels);
-      }
-    } catch (e) {
-      var app = $("#ira-app");
-      if (app) app.setAttribute("data-sim", "offline");
-      $("#connection-lost").hidden = false;
-      if (window.__state) {
-        var stale = Object.assign({}, window.__state, { telemetry: { connected: false }, last: window.__state.last });
-        renderState(stale);
-        $("#connection-lost").hidden = false;
-        setText(".ira-session", "服务连接已断开");
-        ["link", "mic", "ai", "tts"].forEach(function (k) { busSet(k, "off", "状态未知"); });
-        $("#dashboard-listen").disabled = true;
-        $("#dashboard-listen").dataset.networkFailed = "1";
-      }
+    var generation = ++pollGeneration, state;
+    try { state = await api("/api/state"); }
+    catch (e) { if (generation === pollGeneration) setServiceLost(true); return; }
+    if (generation !== pollGeneration) return;
+    renderState(state);
+    paintIcons(document);
+    if ($("#ira-tab-asr").getAttribute("aria-current") === "page" && Date.now() - wheelRefreshAt > 3000) {
+      wheelRefreshAt = Date.now();
+      refreshWheels();
     }
   }
 

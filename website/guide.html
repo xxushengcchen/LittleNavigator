@@ -23,13 +23,13 @@
   </header>
   <main class="wrap guide-reader" id="main" tabindex="-1">
     <h1>使用指南</h1>
-    <p>以下功能说明对应 v1.9.0。安装包与 SHA-256 校验清单以 GitHub 发布页为准。</p>
+    <p>以下功能说明对应 v1.9.5。安装包与 SHA-256 校验清单以 GitHub 发布页为准。</p>
     <section aria-labelledby="start">
       <h2 id="start">赛前设置</h2>
       <ol>
         <li>在 Windows 10 2004+ 或 Windows 11 x64 上下载官方安装包。用同一发布页的 SHA-256 校验后执行安装，无需单独安装 Python。</li>
-        <li>在「语音输入」选择麦克风并采集说话键。在「语音播报」选择耳机与本地离线 ZipVoice，可试听 naidou 和 naiwa，再保存比赛用的模型。</li>
-        <li>进入比赛控制台并开启监听。需要常规遥测问答时，在「AI 工程师」配置兼容的模型服务。</li>
+        <li>默认启动尝试监听，会在本机试录约 0.3 秒检查设备。在「语音输入」选麦克风并采集说话键。在「语音播报」选耳机，试听 naidou 和 naiwa，再保存比赛用的模型。</li>
+        <li>在「语音输入」测电平或试录转写，试录不会执行进站指令。可选择下次启动时手动开启监听。常规遥测问答需在「AI 工程师」配置并启用模型。</li>
       </ol>
       <p><a href="index.html#download">下载与校验</a></p>
     </section>
@@ -37,7 +37,9 @@
       <h2 id="on-track">赛中问答与进站</h2>
       <p>按住说话键提问，松开后等待回答。油量、圈速、赛况和官方分段以实时遥测为依据。一次问一个具体项目。数据缺失时用「—」表示。</p>
       <p>语音进站默认关闭。开启后一次执行一项确定性本地指令，例如「只换左侧轮胎」。加油需要 1–120 范围内的整数升数。启用执行回读后，从游戏状态核对服务勾选。</p>
-      <p>主动赛事无线电覆盖就位、邻车距离趋势、半程和方格旗。在 <code>config.local.yaml</code> 把 <code>proactive_radio.enabled</code> 设为 <code>false</code>，保存后重启即可关闭。</p>
+      <p>主动赛事无线电覆盖就位、邻车距离趋势、半程和方格旗。要关闭它，请在 <code>config.local.yaml</code> 中设置以下两行，保留缩进并重启。</p>
+      <pre><code>proactive_radio:
+  enabled: false</code></pre>
     </section>
     <section aria-labelledby="overlay">
       <h2 id="overlay">游戏内 Overlay</h2>
@@ -45,6 +47,9 @@
     </section>
     <section aria-labelledby="versions">
       <h2 id="versions">版本记录</h2>
+      <h3 class="mono" id="v1-9-5">v1.9.5</h3>
+      <p>在软件左下角或「关于」里点击「检查更新」，软件才会向 GitHub 查询最新正式版。发现新版后可打开发布页，下载并校验安装包，退出软件后在原位置安装。</p>
+      <p>进站页与控制台显示 GT3 单色轮位图。模拟模式禁止写入游戏，切场或重新连接后自动取消旧语音指令。主题偏好和手动监听选项可跨重启保留。</p>
       <h3 class="mono" id="v1-9-0">v1.9.0</h3>
       <p>安装包内置 naidou 与 naiwa。软件八页新增日间／夜间主题与 Ctrl+K 快速跳转，游戏内 Overlay 继续支持热键和拖放布局。</p>
       <h3 class="mono" id="v1-7-0">v1.7.0</h3>

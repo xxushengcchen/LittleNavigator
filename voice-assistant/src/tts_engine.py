@@ -982,8 +982,10 @@ class TtsEngine:
             const.TTS_DEADLINE_HARD_MAX, "ai.tts.timeout_s")
 
     # ------------------------------------------------------------------
-    def _require(self, *keys: str) -> None:
-        missing = [k for k in keys if not self.config.get(k)]
+    def require_cloud_config(self) -> None:
+        keys = {"doubao": ("api_key", "speaker"),
+                "openai": ("base_url", "api_key")}[self.adapter]
+        missing = [k for k in keys if not str(self.config.get(k) or "").strip()]
         if missing:
             raise TtsError(f"TTS 缺少配置：{', '.join(missing)}")
 
@@ -1228,7 +1230,7 @@ class TtsEngine:
         return _samples_to_wav_bytes(merged, out_sr)
 
     def _synth_doubao(self, text: str) -> bytes:
-        self._require("api_key", "speaker")
+        self.require_cloud_config()
         audio_params: dict = {
             "format": self.config.get("format", "wav"),
             "sample_rate": self.config.get("sample_rate", 16000),
@@ -1262,7 +1264,7 @@ class TtsEngine:
         return _parse_doubao(raw)
 
     def _synth_openai(self, text: str) -> bytes:
-        self._require("base_url", "api_key")
+        self.require_cloud_config()
         base = self.config["base_url"].rstrip("/")
         url = base if base.endswith("/audio/speech") else base + "/audio/speech"
         # 界面把「音色」存进 speaker（那个字段对豆包有意义），

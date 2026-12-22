@@ -136,6 +136,16 @@ function merge(a, b) {
   await page.evaluate(() => document.fonts.ready);
 
   const ALL_PAGES = ["dash", "tts", "ai", "debug", "pit", "asr", "stats", "log"];
+  await check("GT3 top view and four read-only wheel positions match PitSvFlags", async () => {
+    for (const id of ["dash", "pit"]) {
+      await nav(id);
+      const diagram = page.locator("#ira-panel-" + id + " .pit-diagram");
+      await diagram.locator(".pit-car").evaluate(img => img.decode());
+      assert.deepEqual(await diagram.locator(".pit-wheel").evaluateAll(wheels =>
+        wheels.map(w => [w.querySelector("b span").textContent, w.dataset.on])),
+        [["FL","true"],["FR","false"],["RL","true"],["RR","false"]]);
+    }
+  });
   await check("All 8 destinations render cleanly with labeled controls and no overflow", async () => {
     for (const id of ALL_PAGES) {
       await nav(id);
@@ -167,6 +177,9 @@ function merge(a, b) {
       await page.waitForTimeout(100);
     }
     await page.screenshot({ path: path.join(out, file), fullPage: false });
+    if (id === "dash") {
+      await page.locator("#ira-panel-dash .pit-summary").screenshot({ path: path.join(out, "pit-detail.png") });
+    }
   }
 
   assert.deepEqual(errors, []);

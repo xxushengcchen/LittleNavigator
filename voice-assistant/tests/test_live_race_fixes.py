@@ -10,8 +10,8 @@ from unittest.mock import MagicMock, patch
 from app.server import Service
 from src import car_control as cc
 from src.car_control import CarController
-from src.engine import Assistant
-from tests.test_engine_car import make_cfg, fake_pack
+from src.telemetry import Snapshot
+from tests.test_engine_car import make_cfg, fake_pack, sdk_assistant
 
 
 class GameSdk:
@@ -140,12 +140,11 @@ class RaceSequenceTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         cfg = make_cfg(pathlib.Path(tmp.name).resolve(), True)
-        self.a = Assistant(cfg, no_play=True, out=io.StringIO())
-        self.addCleanup(self.a.close)
         self.sdk = GameSdk(connected=True)
-        self.a.car.sdk = self.sdk
-        self.a.snapshot = lambda: types.SimpleNamespace(pit_sv_flags=self.sdk.flags,
-                                                        pit_sv_fuel=self.sdk.fuel)
+        self.a = sdk_assistant(cfg, self.sdk)
+        self.addCleanup(self.a.close)
+        self.a.snapshot = lambda: Snapshot(connected=True, session_id=(1, 0, 7),
+                                          pit_sv_flags=self.sdk.flags, pit_sv_fuel=self.sdk.fuel)
 
     def test_exact_five_utterances_change_default_services_and_confirm_in_order(self):
         cases = [('帮我取消换胎', 0x70, '已取消换胎。'),
@@ -164,7 +163,7 @@ class RaceSequenceTests(unittest.TestCase):
         self.assertEqual(self.sdk.fuel, 10)
 
     def test_unknown_verification_does_not_play_success(self):
-        self.a.snapshot = lambda: types.SimpleNamespace(pit_sv_flags=None)
+        self.a.snapshot = lambda: Snapshot(connected=True, session_id=(1, 0, 7), pit_sv_flags=None)
         with patch.object(self.a, '_speak_text') as say:
             r = self.a.ask('帮我取消换胎')
         self.assertFalse(r['ok'])

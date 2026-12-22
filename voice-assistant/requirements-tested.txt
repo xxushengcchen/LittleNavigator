@@ -9,3 +9,7 @@ pywebview==6.2.1
 PyInstaller==6.22.3
 PySDL2==0.9.17
 pysdl2-dll==2.32.10
+
+# Development regression suite (includes the audio conversion failure path).
+pytest==9.1.1
+imageio-ffmpeg==0.6.0

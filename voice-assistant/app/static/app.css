@@ -69,7 +69,7 @@ img{max-width:100%}
 .ira-brand { display: flex; align-items: center; gap: 10px; justify-self: start; min-width: 0; line-height: 1.25; }
 .ira-brand img, .about-brand img { border-radius: var(--r-sm); border: 1px solid var(--border); flex: none; }
 .ira-brand strong { display: block; font-size: 14px; font-weight: 750; }
-.ira-brand small { display: block; color: var(--faint); font: .66rem var(--mono); }
+.ira-brand small { display: block; color: var(--faint); font: 11px var(--mono); }
 .ira-session { display: none; }
 .ira-top-tools { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
 .ira-top-tools .ira-select { width: auto; min-height: 36px; }
@@ -102,10 +102,10 @@ img{max-width:100%}
 .ira-icon svg { width: 16px; height: 16px; stroke-width: 1.6px; }
 .ira-navfoot { margin: 0 12px; padding: 8px 4px 10px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 12px; }
 .sidebar-version { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.sidebar-version .text-button { font-size: 11px; }
+.sidebar-version .text-button { font-size: 12px; }
+.sidebar-version .text-button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .app-partners { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: center; gap: 4px 8px; }
 .app-partners img { width: 100%; height: 22px; object-fit: contain; }
-.app-partners .drag-partner { background: #161618; border-radius: var(--r-sm); }
 .app-partners span { font-size: 11px; text-align: end; }
 
 .ira-main { flex: 1; min-width: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 18px var(--pad) 40px; }
@@ -148,7 +148,7 @@ img{max-width:100%}
 .ira-bus-item:focus-visible { outline-offset: -3px; }
 .ira-bus-name { color: var(--muted); display: flex; align-items: center; gap: 8px; min-width: max-content; }
 .ira-bus-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
-.ira-bus-item > [data-bus-val] { font-size: .75rem; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ira-bus-item > [data-bus-val] { font-size: 12px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ira-bus-item[data-state="ok"] .ira-bus-dot { background: var(--ok); }
 .ira-bus-item[data-state="warn"] .ira-bus-dot { background: var(--warn); }
 .ira-bus-item:is([data-state="bad"],[data-state="tx"]) .ira-bus-dot { background: var(--bad); }
@@ -192,25 +192,28 @@ img{max-width:100%}
 .ira-tile-num { font: 650 clamp(18px,2.4vw,32px)/1.25 var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: -.045em; white-space: nowrap; }
 .ira-unit { font-size: 11px; color: var(--faint); white-space: nowrap; }
 .ira-tile .ira-meta { display: block; font-size: 11px; line-height: 1.4; }
-.session-data { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 13px; border-top: 1px solid var(--rule); font-size: .73rem; color: var(--muted); }
+.session-data { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 13px; border-top: 1px solid var(--rule); font-size: 12px; color: var(--muted); }
 .session-data strong { color: var(--ink); }
 .session-data span:last-child { margin-inline-start: auto; }
 
 .pit-summary [data-pit-service], .pit-footnote { margin-inline: 14px; }
-.pit-diagram { display: grid; grid-template-columns: minmax(0,1fr) minmax(42px,24%) minmax(0,1fr); grid-template-rows: repeat(2,minmax(0,1fr)); height: 116px; gap: 6px; align-items: center; padding-block: 9px; }
-.pit-car { grid-column: 2; grid-row: 1/3; place-self: center; width: 95%; height: 100%; color: var(--muted); }
-.pit-wheel { display: grid; place-items: center; padding: 4px 2px; border: 1px solid var(--control); border-radius: 3px; color: var(--muted); font-size: .675rem; line-height: 1.4; text-align: center; }
-.pit-wheel b { font: 650 .875rem var(--mono); color: var(--ink); }
-.pit-wheel[data-on="true"] { background: var(--raised); }
-.pit-wheel[data-on="false"] { border-style: dashed; }
+.pit-diagram { display: grid; grid-template-columns: minmax(0,1fr) minmax(56px,30%) minmax(0,1fr); grid-template-rows: repeat(2,minmax(0,1fr)); height: 156px; gap: 6px; align-items: center; padding-block: 10px; }
+.pit-car { grid-area: 1 / 2 / 3 / 3; width: 100%; height: 100%; object-fit: contain; min-height: 0; user-select: none; }
+:root[data-theme="dark"] .pit-car { filter: invert(1); }
+.pit-wheel { display: grid; place-items: center; padding: 5px 1px; border: 1px solid var(--control); border-radius: 4px; color: var(--muted); font-size: 12px; line-height: 1.5; text-align: center; }
+.pit-wheel b { font-weight: 650; color: var(--ink); }
+.pit-wheel b span { font: 600 12px var(--mono); }
+.pit-wheel[data-on="true"] { background: var(--ink); border-color: var(--ink); }
+.pit-wheel[data-on="true"], .pit-wheel[data-on="true"] b { color: var(--surface); }
+.pit-wheel[data-on="unknown"] { border-style: dashed; }
 .pit-wheel:nth-of-type(2) { grid-column: 3; grid-row: 1; }
 .pit-wheel:nth-of-type(3) { grid-column: 1; grid-row: 2; }
 .pit-wheel:nth-of-type(4) { grid-column: 3; grid-row: 2; }
-.pit-service-row { display: flex; align-items: center; justify-content: space-between; padding: 5px 0; border-top: 1px solid var(--rule); gap: 8px; font-size: .8125rem; color: var(--muted); }
+.pit-service-row { display: flex; align-items: center; justify-content: space-between; padding: 5px 0; border-top: 1px solid var(--rule); gap: 8px; font-size: 12px; color: var(--muted); }
 .pit-service-row strong { font-weight: 600; color: var(--ink); }
-.pit-footnote { padding-block: 4px 9px; font-size: 11px; }
+.pit-footnote { padding-block: 4px 9px; font-size: 12px; }
 .voice-note h2 { padding: 11px 15px; border-bottom: 1px solid var(--rule); }
-.voice-note p { color: var(--muted); font-size: .8rem; margin: 8px 15px 4px; }
+.voice-note p { color: var(--muted); font-size: 12px; margin: 8px 15px 4px; }
 .radio-overlay-link { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 6px 15px; color: var(--ink); border-top: 1px solid var(--rule); }
 .voice-note .ira-row { padding: 0 15px 7px; }
 .voice-note .ira-row .text-button { line-height: 1.2; min-height: 30px; }
@@ -364,7 +367,7 @@ img{max-width:100%}
 .ira-kvgrid{display:grid;grid-template-columns:1fr;gap:0}
 
 /* ---- Alerts & Close Modal ---- */
-#ira-error,.connection-lost{position:fixed;z-index:40;bottom:20px;right:24px;max-width:min(480px,calc(100vw - 40px));padding:14px 18px;border:1px solid var(--control);border-radius:var(--r);background:var(--raised);color:var(--ink);display:flex;align-items:center;gap:18px;font-size:13px;overflow-wrap:anywhere;box-shadow:none}
+#ira-error,.connection-lost{flex:none;max-height:22dvh;overflow:auto;padding:6px var(--pad);border-top:1px solid var(--control);background:var(--raised);color:var(--ink);display:flex;align-items:center;justify-content:space-between;gap:18px;font-size:13px;overflow-wrap:anywhere}
 #ira-error button,.connection-lost button{flex:none;border:0;background:none;color:var(--ink);font:inherit;min-height:32px;padding:4px}
 #ira-error{border-color:var(--bad)}
 .connection-lost{border-color:var(--warn)}
@@ -386,6 +389,8 @@ img{max-width:100%}
 .command-results button { justify-content: start; text-align: start; white-space: normal; }
 .command-results button[data-selected="true"] { border-color: var(--ink); background: var(--active); }
 .about-brand { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.about-updates { display: grid; gap: 12px; border-block: 1px solid var(--rule); padding-block: 16px; margin-bottom: 14px; }
+.about-updates a { text-decoration: none; }
 .overlay-controls { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.25fr); gap: 16px; align-items: start; }
 .overlay-preview { min-width: 0; margin: 18px 0 0; }
 .overlay-viewport { position: relative; aspect-ratio: 4 / 3; overflow: hidden; margin-top: 8px; border: 1px solid var(--control); background: var(--raised); }
@@ -414,7 +419,8 @@ img{max-width:100%}
   .ira-tile { padding-block: 7px; }
   .ira-tile .ira-meta { font-size: 10.5px; line-height: 1.3; }
   .session-data { padding-block: 4px; }
-  .pit-diagram { height: 100px; }
+  .pit-diagram { height: 136px; padding-block: 6px; }
+  .pit-service-row { padding-block: 3px; }
   .ira-navgroup + .ira-navgroup { margin-top: 10px; }
   .ira-frow { padding-block: 8px; }
 }

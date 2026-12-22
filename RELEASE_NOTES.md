@@ -1,3 +1,9 @@
+## 🏁 小小领航员 v1.9.5
+
+增加检查更新、独立试录与下次启动监听选项，改进 GT3 进站轮位显示、语音口令保护和比赛问答校验。
+
+[完整说明](docs/releases/v1.9.5.md) · [更新与赛前检查](docs/guide/v1.9.5-update.md) · [下载安装](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v1.9.5)
+
 ![Moondrop · Moondrop Gravity · Drag-On XT · Moondrip Racing](https://raw.githubusercontent.com/xxushengcchen/LittleNavigator/v1.4.1/assets/banner.png)
 
 ## 🖥️ 小小领航员 v1.4.5 — 全新比赛工程台

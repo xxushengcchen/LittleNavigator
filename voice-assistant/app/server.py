@@ -18,7 +18,7 @@
     GET  /api/devices               音频设备清单
     POST /api/ask   {text, play}    预检或执行一句
     POST /api/listen {running}      开/关 PTT 监听
-    POST /api/ptt/simulate {seconds} 模拟按住 PTT（真录音真识别）
+    POST /api/ptt/simulate {seconds, level_only?} 仅本地测电平或转写，不执行
     POST /api/config {patch}        改设定（写 config.local.yaml）
     POST /api/ai/tts/test {text?, local_voice?}   试听语音合成
 """
@@ -30,6 +30,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import socketserver
 import sys
 import threading
@@ -48,6 +49,7 @@ from src import config as cfg_mod           # noqa: E402
 from src.engine import Assistant            # noqa: E402
 from src.listener import PttListener, check_input_device, resolve_vk  # noqa: E402
 from src.query_class import classify        # noqa: E402
+from src.updates import check_for_update    # noqa: E402
 
 STATIC_DIR = pathlib.Path(__file__).resolve().parent / "static"
 
@@ -210,6 +212,12 @@ class Service:
                     ).start()
         return self.asr
 
+    def start_listener_on_launch(self, *, no_listen: bool) -> None:
+        if no_listen or not self.cfg["ui"]["auto_listen"]:
+            return
+        r = self.start_listener()
+        print(f"PTT 监听：{'已启动' if r.get('running') else '未启动（' + str(r.get('error')) + '）'}")
+
     def start_listener(self) -> dict:
         with self.listener_lock:
             return self._start_listener()
@@ -235,6 +243,7 @@ class Service:
         self.listener = PttListener(self.asr, self.cfg, on_result,
                                     is_busy=self.asst.ptt_output_busy,
                                     on_press=self.asst.begin_user_radio,
+                                    capture_context=getattr(self.asst, "capture_context", None),
                                     out=self.log)
         self.listener.start()
         self.listener_err = None
@@ -288,16 +297,25 @@ class Service:
             finally:
                 if running:self.start_listener()
 
-    def simulate_ptt(self, seconds: float = 2.0) -> dict:
-        """真按住真录音：合成按键事件让监听线程跑一遍完整链路。"""
-        if self.listener is None:
-            started = self.start_listener()
-            if not started.get("running"):
-                return started
-        if not 0.3 <= seconds <= 10:
+    def simulate_ptt(self, seconds: float = 2.0, *, level_only: bool = False) -> dict:
+        """只测本机输入，不启动监听线程，不向正式提问队列投递。"""
+        if (isinstance(seconds, bool) or not isinstance(seconds, (float, int))
+                or not 0.3 <= seconds <= 10):
             raise ValueError("录音测试时长必须为 0.3–10 秒")
-        listener = self.listener
-        return listener.record_for(seconds) if listener else {"error": "监听已停止"}
+        with self.listener_lock:
+            listener = self.listener
+            if self.asst.ptt_output_busy() or self.asst.player.streaming:
+                return {"error": "播报结束后再测试麦克风",
+                        "running": bool(listener and listener.running)}
+            if not listener or not listener.running:
+                # 临时实例不需要方向盘或热键，也不注册有副作用的正式回调。
+                cfg = {**self.cfg, "ptt": {**self.cfg["ptt"], "binding": None}}
+                listener = PttListener(None if level_only else self.ensure_asr(),
+                                       cfg, lambda *_: None, is_busy=self.asst.ptt_output_busy,
+                                       out=self.log)
+            result = listener.test_input(seconds, level_only=level_only)
+            return {**result, "running": bool(self.listener and self.listener.running),
+                    "simulated_seconds": seconds}
 
     # ---------------------------------------------------------------- 状态
     def ptt_state(self) -> str:
@@ -342,7 +360,10 @@ class Service:
                    "last_source": (self.last_ask or {}).get("ai_source")},
             "last": self.last_ask or (self.asst.history[-1] if self.asst.history else None),
             "overlay": self.overlay_state(),
-            "config": self.asst.config_view(),
+            "config": {**self.asst.config_view(),
+                       "ui": {"theme": self.cfg["ui"]["theme"],
+                              "auto_listen": self.cfg["ui"]["auto_listen"]},
+                       "proactive_radio": {"enabled": self.cfg["proactive_radio"]["enabled"]}},
         }
 
     # ---------------------------------------------------------------- Overlay
@@ -642,9 +663,17 @@ class Service:
 
     def ai_test(self) -> dict:
         """测试大模型连通性：连通性 + 往返延迟。"""
-        if self.asst.ai is None or self.asst.ai.client is None:
+        ai = self.asst.ai
+        if ai is None or ai.client is None:
             return {"ok": False, "error": "AI 未配置或未启用"}
-        return self.asst.ai.client.test_connection()
+        client = ai.client
+        result = client.test_connection()
+        if ai is not self.asst.ai or client is not ai.client:
+            return {"ok": False, "error": "模型设置已更改，请重新测试连接"}
+        breaker = getattr(ai, "breaker", None)
+        if result.get("ok") and breaker is not None:
+            breaker.record(result.get("latency_ms", 0), timed_out=False)
+        return result
 
     def ai_tts_test(self, text: str | None = None, *, local_voice: str | None = None) -> dict:
         """测试语音合成：合成一句并真的播放出来，报告是否出声。"""
@@ -729,7 +758,7 @@ class Service:
         # 界面显示「已标记」，学习库里什么都没变，自动禁用形同虚设。
         # 审计复审：但“模型回答本来就不在学习库”是正常情况，不能当错误弹给用户；
         # 只有连这条历史记录都找不到时才算无效请求。
-        if not store.mark(entry_id, ok=(verdict != "bad")):
+        if not store.mark(entry_id, ok=False if verdict == "bad" else None):
             known = any(rec.get("review_id") == entry_id
                         for rec in (getattr(self.asst, "history", []) or []))
             if known:
@@ -747,35 +776,80 @@ class Service:
         return {"ok": True}
 
     def export_logs(self) -> dict:
-        """把运行日志打包成 zip，方便随 bug 反馈一起提交。"""
+        """仅打包已知诊断记录，环境摘要不包含用户路径、接口或参考音频文本。"""
         import datetime, platform, sys as _sys, zipfile
         log_dir = self.asst.log_dir
         out_dir = log_dir.parent / "日志导出"
         out_dir.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         target = out_dir / f"LittleNavigator-logs-{stamp}.zip"
-        note = out_dir / f"环境-{stamp}.txt"
-        note.write_text("\n".join([
+        ai = self.cfg["ai"]
+        tts = ai["tts"]
+        note = "\n".join([
             f"导出时间：{datetime.datetime.now().isoformat(timespec='seconds')}",
-            f"语音合成：{self.asst.tts_status()}",
-            # config_view 里的 ai 段走 ai_config_view()，只含 api_key_set 布尔，
-            # 不含密钥明文——日志导出会随 bug 反馈外发，必须挡在这里。
-            f"配置：{self.asst.config_view()}",
+            f"软件版本：{app_version()}",
+            f"语音识别：{self.asr_model()}",
+            f"语音合成：{tts['adapter']}，就绪 {self.asst.tts_status().get('ready')}",
+            f"启用 AI：{ai['enabled']}，启用进站控制：{self.cfg['car_control']['enabled']}",
             f"Python：{_sys.version.split()[0]}  {platform.platform()}",
-        ]), encoding="utf-8")
+        ])
+        private = {ai["api_key"], tts["api_key"], tts["prompt_text"], tts["prompt_wav"],
+                   tts["model_dir"], ai["base_url"], tts["base_url"]}
+        # app.log 按行读取，多行参考稿必须逐行遮盖。
+        private.update(line.strip() for line in tts["prompt_text"].splitlines())
+        masks = sorted(filter(None, private), key=len, reverse=True)
+        user_path = re.compile(
+            rf'(?:https?://|[A-Za-z]:[\\/]|\\\\|/(?:Users|home)/|{re.escape(str(pathlib.Path.home()))}/)'
+            r'[^\r\n<>|]*', re.I)
+
+        def redact(value):
+            # 先解码 JSON 再处理值，转义路径不会漏，短文本也不会破坏键名或分隔符。
+            if isinstance(value, dict):
+                return {key: redact(item) for key, item in value.items()}
+            if isinstance(value, list):
+                return [redact(item) for item in value]
+            if isinstance(value, str):
+                value = user_path.sub("[路径]", value)
+                for mask in masks:
+                    value = value.replace(mask, "[隐藏]")
+                return value
+            return value
+
+        def clean_json(text):
+            try:
+                return json.dumps(redact(json.loads(text)), ensure_ascii=False) + "\n"
+            except json.JSONDecodeError:
+                # 写入中的半行不作为原始文本透传。
+                return ""
+
+        sources = {
+            "qa.jsonl": self.qa_log,
+            "intent_miss.jsonl": self.miss_log,
+            "app.log": log_dir / "app.log",
+            "window-smoke.json": log_dir / "window-smoke.json",
+            "overlay-smoke.json": log_dir / "overlay-smoke.json",
+        }
         count = 0
-        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
-            for path in sorted(log_dir.rglob("*")):
-                if path.is_file() and path.resolve() != target.resolve():
-                    z.write(path, path.relative_to(log_dir))
-                    count += 1
-            z.write(note, note.name)
-        note.unlink(missing_ok=True)
+        with zipfile.ZipFile(target, "x", zipfile.ZIP_DEFLATED) as z:
+            for name, path in sources.items():
+                if (not path.is_file() or path.is_symlink()
+                        or not path.resolve().is_relative_to(log_dir.resolve())):
+                    continue
+                with path.open(encoding="utf-8", errors="replace") as src, z.open(name, "w") as dst:
+                    if name.endswith(".json"):
+                        dst.write(clean_json(src.read()).encode("utf-8"))
+                    else:
+                        clean = clean_json if name.endswith(".jsonl") else redact
+                        for line in src:
+                            dst.write(clean(line).encode("utf-8"))
+                count += 1
+            z.writestr(f"环境-{stamp}.txt", note)
         return {"ok": True, "path": str(target), "size": target.stat().st_size, "files": count}
 
     def stats(self) -> dict:
         qa = self._tail_jsonl(self.qa_log, 1000)
-        miss = self._tail_jsonl(self.miss_log, 1000)
+        # 全量问答日志也包含失败条目。各指标使用相同的最近 1000 次问答。
+        miss = [r for r in qa if not r.get("ok", True)]
         layers: dict[str, int] = {}
         latency = []
         for r in qa:
@@ -805,7 +879,7 @@ class Service:
             if q:
                 miss_counter[q] += 1
         return {
-            "total": len(qa), "miss": sum(not r.get("ok", True) for r in qa),
+            "total": len(qa), "miss": len(miss),
             "avg_latency_ms": round(sum(latency) / len(latency), 1) if latency else None,
             "avg_first_audio_ms": round(sum(latency) / len(latency), 1) if latency else None,
             "buckets": buckets,
@@ -838,7 +912,8 @@ class Service:
 
     def configure(self, patch: dict) -> dict:
         """写 config.local.yaml（覆盖层）并尽力热生效。"""
-        allowed = {"asr": {"model", "num_threads"},
+        allowed = {"ui": {"theme", "auto_listen"},
+                   "asr": {"model", "num_threads"},
                    "car_control": {"enabled", "verify"},
                    "ai": {"enabled", "provider", "base_url", "model",
                           "api_key", "timeout_s", "max_tokens",
@@ -903,8 +978,9 @@ class Service:
         base_data = {}
         if base_path.is_file():
             base_data = yaml.safe_load(base_path.read_text(encoding='utf-8')) or {}
-        candidate = cfg_mod.compose(cfg_mod._merge(base_data, data), self.cfg_path)
-        # 界面传入的密钥仅保留在当前进程，并绑定到当前服务地址和适配器。
+        candidate = cfg_mod.compose(cfg_mod._merge(base_data, data), self.cfg_path,
+                                    read_env=False)
+        cfg_mod.bind_session_keys(self.cfg, candidate, patch, data)
         current_ai = self.cfg.get("ai") or {}
         next_ai = candidate["ai"]
         request_ai = patch.get("ai") or {}
@@ -919,18 +995,6 @@ class Service:
             status = engine.local_status() if engine else {}
             if not status.get("ready"):
                 raise ValueError(status.get("error") or "本地语音模型尚未就绪")
-        for old, new, requested, identity in (
-            (current_ai, next_ai, request_ai, ("provider", "base_url")),
-            (current_ai.get("tts") or {}, next_tts, requested_tts,
-             ("adapter", "base_url")),
-        ):
-            same_service = all(old.get(k) == new.get(k) for k in identity)
-            if "api_key" in requested:
-                new["api_key"] = requested["api_key"]
-            elif same_service and old.get("api_key"):
-                new["api_key"] = old["api_key"]
-            elif not same_service:
-                new["api_key"] = ""
         was_running = bool(self.listener and self.listener.running)
         restart = "ptt" in patch or "asr" in patch
         if restart and self.stop_listener().get("running"):
@@ -1076,6 +1140,11 @@ class Handler(BaseHTTPRequestHandler):
                       f'content="{self.service.api_token}">').encode()
         if path.suffix == ".html":
             if b'<script src="/static/app.js">' in data:
+                if getattr(self.service, "desktop_mode", False):
+                    theme = self.service.cfg["ui"]["theme"]
+                    # 桌面 WebView 每次启动可能使用新端口，在 theme.js 前恢复偏好。
+                    data = data.replace(b"<head>", b"<head>" +
+                                        f'<meta name="desktop-theme" content="{theme}">'.encode(), 1)
                 data = data.replace(
                     b'<script src="/static/app.js">',
                     token_meta + b'<script src="/static/app.js">')
@@ -1156,11 +1225,13 @@ class Handler(BaseHTTPRequestHandler):
         """
         text = f"{type(exc).__name__}: {exc}"
         try:
-            key = str(((self.service.cfg or {}).get("ai") or {}).get("api_key") or "")
+            ai = self.service.cfg.get("ai") or {}
+            keys = (ai.get("api_key"), (ai.get("tts") or {}).get("api_key"))
         except Exception:  # noqa: BLE001
-            key = ""
-        if len(key) >= 8:
-            text = text.replace(key, "***")
+            keys = ()
+        for key in keys:
+            if key:
+                text = text.replace(key, "***")
         return text[:300]
 
     def _method_not_allowed(self, allowed: str) -> None:
@@ -1207,12 +1278,18 @@ class Handler(BaseHTTPRequestHandler):
                 if body:
                     raise ValueError("模型列表不接受参数，请先保存配置")
                 self._json(self.service.ai_models())
+            elif u.path == "/api/updates/check":
+                if body:
+                    raise ValueError("检查更新不接受自定义参数")
+                self._json(check_for_update(app_version()))
             elif u.path == "/api/export-logs":
                 if body:
                     raise ValueError("日志导出不接受参数")
                 self._json(self.service.export_logs())
             elif u.path == "/api/ptt/simulate":
-                self._json(self.service.simulate_ptt(float(body.get("seconds") or 2.0)))
+                self._json(self.service.simulate_ptt(
+                    body.get("seconds", 2.0),
+                    level_only=self._strict_bool(body, "level_only", False)))
             elif u.path == "/api/ptt/capture":
                 from src.listener import capture_key
 
@@ -1240,6 +1317,8 @@ class Handler(BaseHTTPRequestHandler):
             elif u.path == "/api/config":
                 self._json(self.service.configure(body.get("patch") or {}))
             elif u.path == "/api/ai/test":
+                if body:
+                    raise ValueError("测试连接只使用已保存的配置，请先保存")
                 self._json(self.service.ai_test())
             elif u.path in ("/api/ai/tts/test", "/api/tts/test"):
                 raw_text = body.get("text")
@@ -1347,9 +1426,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"⚠ {svc.asst.tel_warn}")
     print(f"播放后端 = {svc.asst.player.backend}")
 
-    if not args.no_listen:
-        r = svc.start_listener()
-        print(f"PTT 监听：{'已启动' if r.get('running') else '未启动（' + str(r.get('error')) + '）'}")
+    svc.start_listener_on_launch(no_listen=args.no_listen)
 
     Handler.service = svc
     httpd = Server((args.host, args.port), Handler)

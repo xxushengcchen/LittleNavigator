@@ -206,6 +206,8 @@ async function softwareFlow(browser, theme) {
     assert.equal(await page.locator("#ira-ov-width").inputValue(), "930");
     await page.locator("#ira-about-open").click();
     await page.locator("#ira-about[open] img").waitFor();
+    await page.locator("#ira-check-update").waitFor();
+    await screenshot(page, "software-about-" + theme);
     await page.keyboard.press("Escape");
     await page.evaluate(() => window.__lnClosePrompt());
     await page.locator("#ln-close-tray").waitFor();
@@ -319,7 +321,10 @@ async function record(label, run) {
 
 (async () => {
   verifyStaticAssets();
-  const browser = await chromium.launch({ channel: "msedge", headless: true, args: ["--disable-lcd-text"] });
+  const browser = await chromium.launch({
+    channel: process.env.PLAYWRIGHT_BROWSER_CHANNEL || (process.platform === "win32" ? "msedge" : undefined),
+    headless: true, args: ["--disable-lcd-text"]
+  });
   evidence.browser = browser.version();
   try {
     const only = process.argv.slice(2);

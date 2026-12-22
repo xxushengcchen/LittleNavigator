@@ -120,11 +120,11 @@ class SendTests(unittest.TestCase):
         c.apply({"kind": "fuel", "litres": 25})
         self.assertEqual(c.sdk.calls, [(cc.PIT_FUEL, 25)])
 
-    def test_fuel_without_litres_uses_existing(self):
-        # 广播 var=0 的语义是「沿用现有油量」
+    def test_fuel_without_litres_never_reuses_existing(self):
         c = controller()
-        c.apply({"kind": "fuel", "litres": None})
-        self.assertEqual(c.sdk.calls, [(cc.PIT_FUEL, 0)])
+        for amount in (None, False, True, 0):
+            self.assertFalse(c.apply({"kind": "fuel", "litres": amount})["ok"])
+        self.assertEqual(c.sdk.calls, [])
 
     def test_tearoff_and_fast_repair(self):
         c = controller()
@@ -213,7 +213,7 @@ class CommandMatchTests(unittest.TestCase):
         self.assertEqual(match("加十升油")["litres"], 10.0)
         self.assertEqual(match("加10升")["litres"], 10.0)
         self.assertEqual(match("加一百二十升")["litres"], 120.0)
-        self.assertIsNone(match("加油")["litres"])
+        self.assertEqual(match("加油")["kind"], "unsupported")
 
     def test_tearoff_and_fast_repair(self):
         self.assertEqual(match("撕膜")["kind"], "tearoff")
@@ -360,7 +360,7 @@ class StressFoundBugs(unittest.TestCase):
                 self.assertEqual(match(text)["kind"], "unsupported")
 
     def test_single_commands_still_work(self):
-        for text, kind in (("换胎", "tyre"), ("加油", "fuel"),
+        for text, kind in (("换胎", "tyre"), ("加十升油", "fuel"),
                            ("快修", "fast_repair"), ("撕膜", "tearoff"),
                            ("取消换胎", "clear_tires")):
             with self.subTest(text=text):

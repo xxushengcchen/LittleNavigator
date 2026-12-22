@@ -367,3 +367,27 @@ def test_race_conclusions_respect_scope_of_questions_conditions_and_uncertainty(
         "当前油量足够完赛。",
     ):
         assert check_race_conclusions(asserted, ctx, "") is not None, asserted
+
+
+def test_fuel_range_finish_and_position_are_independent_claims():
+    ctx = {"now": {"fuel_level": 4, "fuel_per_lap": 2, "laps_of_fuel": 2,
+                   "laps_remain": 8, "position": 5, "class_position": 2},
+           "derived": {"laps_spare": -6}, "session": {"total_laps": 19}}
+    question = "油还够完赛吗，还能跑几圈，我排第几？"
+    for answer in (
+        "油量够完赛。", "油还够跑8圈。", "你排第5名，还剩5升油。", "你排第一名。",
+        "够，当前油量4升。", "你还有4升油，足够完赛。", "油量可以跑到终点。",
+        "油量足够。", "约8圈。", "目前4升，能跑8圈。", "你总排第2。",
+        "你排2名。", "P2。", "还剩2升油。", "油量4L，续航4圈。", "油耗4升。",
+    ):
+        assert not run_all({"answer": answer}, ctx, question, 90)[0], answer
+    for answer in (
+        "你排第5名，还剩4升油。", "你在本组第2名。", "你在组别中排第2位。",
+        "P5，比赛剩8圈，油够跑2圈，还差6圈。", "油量足够跑完2圈。",
+        "油不够完赛。", "还剩4升油，每圈2升。", "比赛全程19圈。", "不够，续航2圈。",
+    ):
+        assert run_all({"answer": answer}, ctx, question, 90)[0], answer
+    ctx["derived"]["laps_spare"] = 1
+    ctx["now"]["laps_of_fuel"] = 9
+    assert not run_all({"answer": "油量不够完赛。"}, ctx, question, 90)[0]
+    assert run_all({"answer": "油量够完赛。"}, ctx, question, 90)[0]

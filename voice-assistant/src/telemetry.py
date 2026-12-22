@@ -203,6 +203,7 @@ class Snapshot:
     gap_behind_s: float | None = None
     gap_ahead_trend: float | None = None    # 负 = 在追近前车
     gap_behind_trend: float | None = None   # 负 = 后车在追近（对我们不利）
+    connection_epoch: int = 0
 
     @property
     def flags(self) -> list[str]:
@@ -210,6 +211,10 @@ class Snapshot:
 
     def wetness_word(self) -> str | None:
         return WETNESS.get(self.track_wetness) if self.track_wetness is not None else None
+
+    def wetness_label(self) -> str | None:
+        return ("湿地" if self.declared_wet is True else
+                {"dry": "干地", "damp": "微湿", "wet": "湿地"}.get(self.wetness_word()))
 
     def setup_value(self, *names: str):
         """按叶子名取调教值，不看层级，兼容不同车种的 CarSetup 段名差异。"""
@@ -236,6 +241,7 @@ class DerivedTracker:
         self._valid_lap = False
         # 审计 T07：跨线时官方圈速可能晚一两帧到，先记在这里等补结算。
         self._pending_lap: dict | None = None
+        self._previous_official: float | None = None
         self._tyre_history={}
         self._gap_history={'ahead':[],'behind':[]}
         # 圈级历史：给 AI 上下文用。与 fuel_per_lap_samples 是两套判据——
@@ -249,6 +255,7 @@ class DerivedTracker:
 
     def reset(self) -> None:
         self._last_lap = self._lap_start_fuel = self._last_fuel = None
+        self._pending_lap = self._previous_official = None
         self._valid_lap = False
         self.fuel_per_lap_samples.clear()
         self._tyre_history={}
@@ -330,7 +337,10 @@ class DerivedTracker:
         if pending is not None and pending.get("record") is not None:
             target = pending["target"]
             fresh = s.lap_last if s.lap_last and s.lap_last > 0 else None
-            if fresh is not None and abs(fresh - target) <= 2.0:
+            if s.lap != pending["record"]["lap"] + 1:
+                self._pending_lap = None
+            elif (fresh is not None and fresh != pending["previous"]
+                  and abs(fresh - target) <= 2.0):
                 pending["record"]["lap_time"] = round(fresh, 3)
                 sectors_now = self.segments.sectors_for(pending["record"]["lap"])
                 if sectors_now is not None:
@@ -340,6 +350,8 @@ class DerivedTracker:
                 self._pending_lap = None
             elif s.session_time is not None and s.session_time > pending["deadline"]:
                 self._pending_lap = None        # 等不到就保持未知，绝不填旧值
+        if s.lap_last and s.lap_last > 0:
+            self._previous_official = s.lap_last
         if self.fuel_per_lap_samples:
             # 用中位数抗单圈异常
             xs = sorted(self.fuel_per_lap_samples)
@@ -408,7 +420,11 @@ class DerivedTracker:
         if opened.get("session_time") is not None and s.session_time is not None:
             lap_elapsed = s.session_time - opened["session_time"]
         lap_time = None
-        if s.lap_last and s.lap_last > 0:
+        # 两圈相差不到 2 秒很常见。跨线值与前一帧完全一致时，只有
+        # 计时也精确吻合才暂用该值，仍保留短窗口以接收晚到的正式成绩。
+        unchanged = self._previous_official is not None and s.lap_last == self._previous_official
+        if s.lap_last and s.lap_last > 0 and (
+                not unchanged or (lap_elapsed is not None and abs(s.lap_last - lap_elapsed) <= .001)):
             if lap_elapsed is None or abs(s.lap_last - lap_elapsed) <= 2.0:
                 lap_time = round(s.lap_last, 3)
         record = {
@@ -430,11 +446,12 @@ class DerivedTracker:
             "incidents": opened["incidents"],
         }
         self.record_lap(record)
-        if lap_time is None and lap_elapsed is not None:
+        if (lap_time is None or unchanged) and lap_elapsed is not None:
             # 官方圈速晚到时先挂起，后面几帧（最多 2.5 秒）补上；
             # 一直等不到就保持未知，不拿上一圈的旧成绩顶替。
             self._pending_lap = {
                 "record": record,
+                "previous": self._previous_official,
                 "target": lap_elapsed,
                 "deadline": (s.session_time or 0) + 2.5,
             }
@@ -977,6 +994,10 @@ class TelemetrySampler:
                     self.tracker.reset()
                     snap = Snapshot(source="irsdk")
                 with self._lock:
+                    prior = self._snapshot
+                    changed = (snap.connected != prior.connected or snap.session_id != prior.session_id
+                               or snap.t - prior.t > 2)
+                    snap.connection_epoch = prior.connection_epoch + int(changed)
                     self._snapshot = snap
                 self._ready.set()
                 period = self.period if snap.connected else max(.5,self.period)

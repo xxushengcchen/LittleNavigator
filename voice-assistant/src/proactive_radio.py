@@ -217,7 +217,8 @@ class RaceEvents:
     @staticmethod
     def _halfway(s: Snapshot) -> bool:
         if s.total_laps is not None:
-            return s.total_laps >= 4 and s.lap_completed >= s.total_laps // 2
+            return (s.total_laps >= 4 and s.lap_completed is not None
+                    and s.lap_completed * 2 >= s.total_laps)
         total, remaining = s.session_time_total_s, s.time_remain_s
         return (total is not None and total >= 300 and remaining is not None
                 and 0 <= remaining <= total / 2)
@@ -405,6 +406,10 @@ class ProactiveRadio:
             return
         ai = asst.ai
         tts = asst.tts
+        if tts is None or not tts.supports_streaming or not asst.player.enabled:
+            return
+        if getattr(tts, "adapter", None) == "local" and not tts.local_status().get("ready"):
+            return
         client = getattr(ai, "client", None)
         if client is not None and thinking_provider(client.base_url, client.model) != "deepseek":
             client = None
@@ -419,17 +424,22 @@ class ProactiveRadio:
         facts = event.snap if event.kind == "checkered_flag" else snap
         ctx = self._ctx(event, facts)
         text = None
+        # 主动播报只在正常状态使用模型，熔断后的试探保留给车手。
+        def can_request():
+            return (client is not None and not cancelled() and asst.player.enabled
+                    and ai.breaker.state == "closed" and ai.rate_gate.acquire())
+
         if event.kind == "ready":
             if (tts is not None and tts.supports_streaming and not cancelled()
                     and (self._warmup is None or not self._warmup.is_alive())):
                 self._warmup = threading.Thread(target=tts.warmup, name="radio-warmup", daemon=True)
                 self._warmup.start()
-            if client is not None:
+            if can_request():
                 text = client.greet_ready(snap.session_type, snap.track_name or "", cancelled=cancelled)
                 if (not text or not 8 <= len(re.findall(r"[\u4e00-\u9fff]", text)) <= 18
                         or not run_all({"answer": text}, {}, "", 24)[0]):
                     text = None
-        elif client is not None and event.kind in {"halfway", "checkered_flag"}:
+        elif event.kind in {"halfway", "checkered_flag"} and can_request():
             event_name = f"{event.kind}:{event.tier}" if event.tier else event.kind
             text = client.race_radio(event_name, ctx, cancelled=cancelled)
             if (not text or not 20 <= len(text) <= 38

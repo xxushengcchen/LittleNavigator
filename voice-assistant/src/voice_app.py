@@ -164,7 +164,7 @@ def _run_with_assistant(asst, cfg, args, model, threads) -> int:
         print()
 
     listener = PttListener(asr, cfg, on_result, is_busy=asst.ptt_output_busy,
-                           on_press=asst.begin_user_radio)
+                           on_press=asst.begin_user_radio, capture_context=asst.capture_context)
     try:
         listener.start()
         while True:

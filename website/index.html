@@ -46,7 +46,7 @@
             <div class="site-actions"><a class="button primary" href="#download">下载 Windows 安装包</a><a class="button" href="#scene-demo">体验控制台 <span aria-hidden="true">↗</span></a></div>
           </div>
           <div class="hero-spec">
-            <div class="spec-heading"><span lang="en">LittleNavigator</span><span class="mono">v1.9.0</span></div>
+            <div class="spec-heading"><span lang="en">LittleNavigator</span><span class="mono">v1.9.5</span></div>
             <dl class="spec-list"><div><dt>系统</dt><dd>Windows 10 2004+ / 11 x64</dd></div><div><dt>离线语音</dt><dd>SenseVoice + ZipVoice INT8</dd></div><div><dt>进站服务</dt><dd>本地词表 · 执行读回</dd></div><div><dt>源码许可</dt><dd>MIT</dd></div></dl>
           </div>
         </div>
@@ -124,7 +124,7 @@
         <div class="install-grid">
           <ol class="start-steps">
             <li><div><b>下载安装包</b><p>Windows 10 2004+ / Windows 11 x64。运行以 <code>Setup-x64.exe</code> 结尾的文件，无需安装 Python。</p></div></li>
-            <li><div><b>绑定说话键</b><p>在「语音输入」选麦克风，采集键盘或方向盘按钮，再开启监听。</p></div></li>
+            <li><div><b>绑定说话键</b><p>默认启动尝试监听，会在本地试录约 0.3 秒。在「语音输入」选麦克风、绑定按键并确认监听状态。</p></div></li>
             <li><div><b>在比赛中按住说话</b><p>如需常规遥测问答，在「AI 工程师」接入模型。进入 iRacing 后按住已绑定的按键提问。</p></div></li>
           </ol>
           <div class="download-panel">
@@ -143,6 +143,7 @@
         <h2 id="guide-title">使用指南</h2>
         <div class="guide-grid">
           <div class="release-notes"><div class="section-heading"><h3>版本记录</h3><a href="guide.html">查看使用指南 ↗</a></div>
+            <article><h4 class="mono"><a href="guide.html#v1-9-5">v1.9.5</a></h4><p>在软件左下角检查更新。试录只在本地转写，进站服务增加 GT3 轮位线稿和跨场保护。</p></article>
             <article><h4 class="mono"><a href="guide.html#v1-9-0">v1.9.0</a></h4><p>内置 naidou 与 naiwa 两款离线播报模型。语音播报页支持先试听再保存，软件八页和官网采用统一视觉规范。</p></article>
             <article><h4 class="mono"><a href="guide.html#v1-7-0">v1.7.0</a></h4><p>主动赛事无线电支持关闭。HTTPS 断链可在原截止时间内重试，赛事校验保留诚实的不确定回答，ZipVoice 改进口语化单位。</p></article>
             <article><h4 class="mono"><a href="guide.html#v1-6-7">v1.6.7</a></h4><p>本地分块播报、参考音与 Team Radio 共用语音链路。新增四类主动播报、500 ms 提示音和赛后手动采纳模板。</p></article>
@@ -150,7 +151,8 @@
           <div class="faq"><h3>常见问题</h3>
             <details name="faq"><summary>没配 AI 能做什么？</summary><p>本地识别、离线播报、启用后的语音进站和本地主动赛事话术仍可用。常规遥测问答需要配置并启用 AI 工程师。</p></details>
             <details name="faq"><summary>为什么加满时还要指定整数升？</summary><p>iRacing 接收 1–120 的整数升指令。算得 20.3 升时，助理会报出估算值，等车手明确说「加 20 升」或「加 21 升」。</p></details>
-            <details name="faq"><summary>怎样关闭主动赛事无线电？</summary><p>在用户覆盖文件 <code>config.local.yaml</code> 将 <code>proactive_radio.enabled</code> 设为 <code>false</code>，然后重启。按键提问仍可使用。</p></details>
+            <details name="faq"><summary>怎样关闭主动赛事无线电？</summary><p>在 <code>config.local.yaml</code> 中设置以下两行，保留缩进并重启。按键提问仍可使用。</p><pre><code>proactive_radio:
+  enabled: false</code></pre></details>
             <details name="faq"><summary>与 iRacing 官方有什么关系？</summary><p>这是独立的中文社区项目，与 iRacing 官方无关。iRacing 及相关标识归各自权利人。</p></details>
           </div>
         </div>

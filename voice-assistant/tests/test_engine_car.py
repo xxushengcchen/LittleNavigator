@@ -10,6 +10,8 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from src.engine import Assistant
+from src.car_control import CarController
+from src.telemetry import Snapshot
 
 
 def make_cfg(root: pathlib.Path, cc_enabled: bool, verify: bool = True) -> dict:
@@ -47,6 +49,19 @@ class FakeSdk:
             self.fuel = var
 
 
+def sdk_assistant(cfg, sdk):
+    """执行链路只注入本地替身，不能靠 --sim 访问 SDK。"""
+    cfg["telemetry"]["provider"] = "irsdk"
+    frame = Snapshot(connected=True, source="irsdk", session_id=(1, 0, 7))
+    provider = MagicMock()
+    provider.read.return_value = frame
+    with patch("src.telemetry.build", return_value=(provider, None)), \
+         patch.dict("sys.modules", {"irsdk": None}):
+        assistant = Assistant(cfg, no_play=True, out=io.StringIO())
+    assistant.car = CarController(cfg, sdk=sdk, out=io.StringIO())
+    return assistant
+
+
 class EngineCarTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -54,10 +69,8 @@ class EngineCarTests(unittest.TestCase):
         self.root = pathlib.Path(self.tmp.name).resolve()
 
     def _assistant(self, cc_enabled=True, sdk=None, verify=True):
-        a = Assistant(make_cfg(self.root, cc_enabled, verify),
-                      no_play=True, out=io.StringIO())
-        if sdk is not None:
-            a.car.sdk = sdk
+        a = sdk_assistant(make_cfg(self.root, cc_enabled, verify), sdk)
+        self.addCleanup(a.close)
         return a
 
     def _ask(self, a, text):
@@ -65,7 +78,7 @@ class EngineCarTests(unittest.TestCase):
         with patch.object(a, "_speak_text", side_effect=lambda m: spoken.append(m)), \
              patch.object(a, "snapshot") as snap:
             def current_snapshot():
-                s = MagicMock()
+                s = Snapshot(connected=True, source="irsdk", session_id=(1, 0, 7))
                 s.pit_sv_flags = getattr(a.car.sdk, "flags", 0) if a.car else 0
                 s.pit_sv_fuel = getattr(a.car.sdk, "fuel", None) if a.car else None
                 return s

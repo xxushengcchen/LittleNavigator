@@ -26,11 +26,13 @@ Set-Location voice-assistant
 ..\.venv\Scripts\python.exe -m app.desktop --sim
 ```
 
-`--sim` 使用明确标记的模拟数据，方便不开游戏测试。连接真实游戏时去掉该参数。源码模式下配置、日志和冷却状态位于 `voice-assistant/`；安装版则保存到用户 AppData 目录。
+`--sim` 使用模拟遥测并阻止向游戏发送进站指令。连接真实游戏时去掉该参数。默认启动会尝试监听，使用 `--no-listen` 可改为手动开启。源码模式的用户数据位于 `voice-assistant/`，安装版保存在用户 AppData 目录。
 
 ## 检查
 
-在 `voice-assistant/` 中：
+在仓库根目录执行 `.\.venv\Scripts\python.exe scripts/check_project.py`，一次运行本地文档链接检查、密钥扫描、发行配置检查和全套 Python 回归。任一项失败都会返回非零退出码。
+
+也可在 `voice-assistant/` 中分开验证回归与模型。
 
 ```powershell
 ..\.venv\Scripts\python.exe -m pytest tests -q
@@ -44,15 +46,15 @@ Set-Location voice-assistant
 
 Node.js 22 用于开发测试，发行版不需要 Node。仓库根目录执行 `npm ci`。Windows 默认使用本机 Microsoft Edge；其他环境执行 `npx playwright install chromium`，并将 `PLAYWRIGHT_BROWSER_CHANNEL` 设置为 `chromium`。
 
-先在 `voice-assistant/` 启动隔离服务，使用测试专用配置，禁用 AI、改车及播放：
+在仓库根目录使用刚创建的 Python 环境运行双主题、交互和可访问性检查。
 
 ```powershell
-..\.venv\Scripts\python.exe -m app.server --config <测试配置.yaml> --sim --no-listen --port 8789
+.\.venv\Scripts\python.exe scripts/run_browser_tests.py
 ```
 
-然后在仓库根目录执行 `npm run test:ui`。可通过 `LN_UI_URL` 指定地址，`LN_UI_OUT` 指定报告目录。测试模拟 API 写入，不会启动麦克风、调用收费 AI 或发送改车广播；预览请求使用 `play:false`。
+已激活 Python 环境时也可以执行 `npm run test:browser`。脚本自动分配两个本地端口，使用临时配置启动模拟服务和官网，关闭 AI、进站操作、监听与播放，并在测试结束时关闭服务。
 
-浏览器回归覆盖八个页面、可访问标签和横向溢出，报告与截图默认保存在 `tmp/ui-qa-slim/`。完整双主题矩阵和操作验证见 `voice-assistant/tools/test_design.cjs`。
+单独调试时，`npm run test:states` 使用模拟 API。另两条命令需要已启动的隔离服务。`npm run test:ui` 默认连接 127.0.0.1:8791，`npm run test:design` 还会连接 127.0.0.1:8792 上的官网。可用 `LN_UI_URL`、`LN_SITE_URL` 覆盖地址，`LN_UI_OUT` 和 `LN_DESIGN_OUT` 指定截图和报告目录。
 
 ## 打包
 
@@ -101,9 +103,9 @@ Node.js 22 用于开发测试，发行版不需要 Node。仓库根目录执行 
 
 ### 提交前的密钥扫描
 
-仓库提供两层自动检查，防止把密钥带进公开历史：
+此分支已停用 GitHub Actions，请在提交前运行本地检查。
 
-- CI：`.github/workflows/secret-scan.yml` 在每次 push / PR 时用 gitleaks 扫全历史，并运行 `scripts/secret_scan.py --all` 补充 DeepSeek / 豆包这类非标准格式。
+- `scripts/check_project.py` 分别扫描本地 Git 引用可达的历史和暂存区改动。浅克隆只包含已拉取的历史。请先暂存要提交的文件，未暂存的内容不会被扫描。
 - 本地（可选）：`python -m pip install pre-commit` 后执行 `pre-commit install`；提交时自动扫描暂存区，并阻止 `dev/`、`reference/`、`release-records/`、`AGENTS.md` 等本地专用路径。
 
 手动全量检查：

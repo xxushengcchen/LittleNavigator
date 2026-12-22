@@ -179,6 +179,11 @@ def test_busy_halfway_expires_during_user_activity():
         radio.close()
 
 
+def test_odd_lap_halfway_waits_until_at_least_half_complete():
+    assert not RaceEvents._halfway(snap(total_laps=5, lap_completed=2))
+    assert RaceEvents._halfway(snap(total_laps=5, lap_completed=3))
+
+
 def test_ready_and_halfway_work_offline():
     frame = snap(total_laps=10, laps_remain=5, fuel_level=18.4)
     tts = SimpleNamespace(supports_streaming=True, synth_stream=Mock(return_value=iter(())),

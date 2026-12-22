@@ -79,11 +79,14 @@
           </div>
         </nav>
         <footer class="ira-navfoot">
-          <div class="sidebar-version"><span class="ira-num" data-version>—</span><button type="button" class="text-button" id="ira-nav-about">关于小小领航员</button></div>
+          <div class="sidebar-version">
+            <button type="button" class="text-button ira-num" id="ira-nav-about" aria-haspopup="dialog" title="关于小小领航员"><span class="sr-only">关于小小领航员 </span><span data-version>—</span></button>
+            <button type="button" class="text-button" id="ira-nav-update" aria-haspopup="dialog">检查更新</button>
+          </div>
           <div class="app-partners" role="group" aria-label="致谢与赞助">
             <img src="/static/sponsors/moondrop-racing.png" data-logo-light="/static/sponsors/moondrop-racing.png" data-logo-dark="/static/sponsors/moondrop-racing-dark.png" alt="MoonDrop Racing" width="400" height="124">
             <img src="/static/sponsors/ifp-wargame.png" data-logo-light="/static/sponsors/ifp-wargame.png" data-logo-dark="/static/sponsors/ifp-wargame-dark.png" alt="IFP Wargame" width="320" height="112">
-            <img class="drag-partner" src="/static/sponsors/drag-on-xtt.png" alt="Drag-On XTT Racing" width="560" height="240">
+            <img src="/static/sponsors/drag-on-xtt.png" alt="Drag-On XTT Racing" width="560" height="240">
             <span>个人赞助 <b>@oo</b></span>
           </div>
         </footer>
@@ -110,9 +113,17 @@
                   <div class="radio-title"><h2 id="answer-heading">最近一次回应</h2><span class="radio-channel ira-num" lang="en">TEAM RADIO / CH 01</span></div>
                   <span class="radio-state ira-num" data-radio-state="off"><i aria-hidden="true"></i><span data-ptt-label>未监听</span></span>
                 </div>
-                <p class="ira-q">准备好，就按住说话键。</p>
-                <p class="ira-a" aria-live="polite">你的 AI 比赛工程师，随时待命。</p>
-                <div class="ira-metarow"><span class="ira-badge" data-answer-status>等待提问</span><div class="ira-metarow" data-answer-meta><span class="ira-meta">还没有问答记录</span></div></div>
+                <p class="ira-q">还没有问答记录</p>
+                <p class="ira-a" aria-live="polite">正在检查连接…</p>
+                <div class="ira-metarow">
+                  <span class="ira-badge" data-answer-status hidden></span>
+                  <div class="ira-metarow" data-answer-meta hidden></div>
+                  <div class="ira-metarow" data-setup-actions>
+                    <button type="button" class="text-button" data-go="asr" hidden>检查语音输入 ↗</button>
+                    <button type="button" class="text-button" data-go="ai" hidden>配置 AI 工程师 ↗</button>
+                    <button type="button" class="text-button" data-go="tts" hidden>试听离线语音 ↗</button>
+                  </div>
+                </div>
                 <div class="radio-wave" aria-hidden="true">
                   <svg viewBox="0 0 230 28" preserveAspectRatio="none" width="230" height="28" fill="none">
                     <path d="M2 13v2m5-3v4m5-7v10m5-8v6m5-5v4m5-9v14m5-12v10m5-10v10m5-13v16m5-11v6m5-10v14m5-17v20m5-23v26m5-18v10m5-9v8m5-15v22m5-17v12m5-15v18m5-14v10m5-15v20m5-17v14m5-9v4m5-16v28m5-20v12m5-16v20m5-15v10m5-9v8m5-15v22m5-16v10m5-7v4m5-13v22m5-18v14m5-11v8m5-11v14m5-10v6m5-8v10m5-12v14m5-10v6m5-11v16m5-12v8m5-6v4m5-7v10m5-7v4m5-5v6m5-7v8m5-6v4" />
@@ -121,7 +132,7 @@
                 <div class="answer-actions">
                   <div class="ptt-binding">
                     <kbd data-binding>—</kbd>
-                    <span>按住说话，松开后由 AI 回答并语音播报</span>
+                    <span data-ptt-guide>按住说话，松开结束</span>
                   </div>
                   <button class="ira-btn ira-btn-primary" type="button" id="dashboard-listen">开启监听</button>
                 </div>
@@ -188,7 +199,7 @@
           <div class="ira-vhead">
             <div>
               <h1 id="heading-log">问答记录</h1>
-              <p class="view-description">回看每一次 AI 问答、进站执行与拦截记录。</p>
+              <p class="view-description">导出文件包含本地问答、运行日志和环境信息，分享前请检查内容。</p>
             </div>
             <button class="ira-btn" type="button" id="ira-export-logs">导出日志</button>
           </div>
@@ -327,6 +338,7 @@
                 <div class="ira-row">
                   <button class="ira-btn" type="button" id="ira-send">预检链路</button>
                   <button class="ira-btn ira-btn-primary" type="button" data-audition disabled>发送并播报</button>
+                  <button type="button" class="text-button" id="debug-pit-settings" data-go="pit" hidden>检查进站设置 ↗</button>
                 </div>
                 <p class="ira-meta" data-dbg-note>预检本身不会调用大模型、改车或播报。</p>
                 <div class="debug-answer" data-dbg-answer hidden></div>
@@ -353,13 +365,20 @@
   <dialog class="ira-dialog" id="ira-command" aria-labelledby="ira-command-title">
     <div class="dialog-header"><h2 id="ira-command-title">查找页面或试问</h2><button class="ira-btn quiet" type="button" data-close-dialog aria-label="关闭命令面板">×</button></div>
     <label class="sr-only" for="ira-command-input">搜索页面或输入问题</label>
-    <input class="ira-input" type="search" name="command" id="ira-command-input" placeholder="搜索页面或输入问题…" autocomplete="off" maxlength="512" aria-describedby="ira-command-hint">
-    <div class="command-results" id="ira-command-results"></div>
+    <input class="ira-input" type="search" name="command" id="ira-command-input" placeholder="搜索页面或输入问题…" autocomplete="off" maxlength="512" aria-describedby="ira-command-hint" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="ira-command-results">
+    <div class="command-results" id="ira-command-results" role="listbox" aria-label="匹配的页面与试问操作"></div>
     <p class="ira-meta" id="ira-command-hint"><kbd>↑</kbd> <kbd>↓</kbd> 选择 · <kbd>Enter</kbd> 打开 · <kbd>Esc</kbd> 关闭</p>
   </dialog>
   <dialog class="ira-dialog" id="ira-about" aria-labelledby="ira-about-title">
     <div class="dialog-header"><h2 id="ira-about-title">关于小小领航员</h2><button class="ira-btn quiet" type="button" data-close-dialog aria-label="关闭关于">×</button></div>
     <div class="about-brand"><img src="/static/icon-source.png" alt="小小领航员原角色图标" width="72" height="72"><div><strong>iRacing 中文语音工程师</strong><p class="ira-num" data-version>—</p></div></div>
+    <div class="about-updates">
+      <p id="ira-update-status" role="status" aria-live="polite" aria-atomic="true">点击后连接 GitHub，检查最新正式版。</p>
+      <div class="ira-row">
+        <a class="ira-btn ira-btn-primary" id="ira-update-link" target="_blank" rel="noopener noreferrer" hidden>前往下载 ↗</a>
+        <button type="button" class="ira-btn" id="ira-check-update" aria-describedby="ira-update-status">检查更新</button>
+      </div>
+    </div>
     <p class="ira-meta">项目源代码采用 MIT 许可，与 iRacing 官方无关。</p>
   </dialog>
   <script src="/static/charts.js"></script>

@@ -435,7 +435,7 @@ class R08CarControlCloseRaceTests(unittest.TestCase):
 
 # ---------------------------------------------------------------- R09
 class R09RecordOverrideSourceTests(unittest.TestCase):
-    def test_record_for_uses_ptt_callback_even_after_analysis_key_use(self):
+    def test_record_for_is_transcription_only_even_after_analysis_key_use(self):
         got: list[str] = []
         listener = PttListener(
             FakeAsr(["界面测试"]), listener_cfg(),
@@ -448,8 +448,10 @@ class R09RecordOverrideSourceTests(unittest.TestCase):
              patch("src.listener._trim_silence", side_effect=lambda x, sr: x):
             result = listener.record_for(0.5)
         self.assertNotIn("error", result)
-        self.assertEqual(got, ["ptt"],
-                         "界面测试录音继承了上次分析键来源")
+        self.assertEqual(result["text"], "界面测试")
+        self.assertEqual(result["level"], 10)
+        self.assertEqual(got, [])
+        self.assertIsNone(listener.last)
 
 
 # ---------------------------------------------------------------- R10

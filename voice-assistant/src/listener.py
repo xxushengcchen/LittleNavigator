@@ -196,7 +196,8 @@ class PttListener:
                  is_busy: Callable[[], bool] | None = None, out=sys.stdout,
                  analysis_vk: int | None = None,
                  on_analysis_result: Callable[[str, dict], None] | None = None,
-                 on_press: Callable | None = None):
+                 on_press: Callable | None = None,
+                 capture_context: Callable[[], dict] | None = None):
         """`analysis_vk` 是 AI 分析键：按它录音的提问会标成 source=analysis，
         由上层决定走模型而不是规则层。None 表示未绑定（默认）。"""
         ptt = cfg.get("ptt", {})
@@ -204,6 +205,7 @@ class PttListener:
         self.on_result = on_result
         self.is_busy = is_busy or (lambda: False)
         self.on_press = on_press
+        self.capture_context = capture_context
         self.out = out
         self.vk = resolve_vk(ptt.get("vk", 0xA3))
         # 分析键必须与 PTT 不同：同一个键绑两用会让每次提问都变成分析请求
@@ -280,7 +282,7 @@ class PttListener:
                 item = self._work_q.get_nowait()
             except queue.Empty:
                 return
-            if item is not None and len(item) == 3 and item[2] is not None:
+            if item is not None and len(item) >= 3 and item[2] is not None:
                 item[2]()
 
     @property
@@ -327,31 +329,36 @@ class PttListener:
             audio = resample(audio, rate, self.sr)
         return audio
 
-    def record_for(self, seconds):
-        """界面测试直接录音，不向游戏注入系统按键。"""
+    def test_input(self, seconds, *, level_only=False):
+        """只测设备和转写，不写入提问记录，不触发执行或监听。"""
         if not self._capture_lock.acquire(blocking=False):
             return {"error": "PTT 正忙"}
-        release = None
         try:
-            release = self.on_press() if self.on_press else None
+            if self.state != "idle" or not self._work_q.empty():
+                return {"error": "PTT 正忙"}
             if self.is_busy() or self._stop.is_set():
                 return {"error": "当前正在播报或监听已停止"}
-            # 审计 R09：界面测试录的是普通提问，不能继承上一条分析键留下的
-            # pending_source，否则会绕过本地规则直接请求 AI。
-            self.pending_source = "ptt"
-            self.state = "recording"
             deadline = time.monotonic() + seconds
             audio = self._record_while(lambda: time.monotonic() >= deadline)
-            if not self._stop.is_set():
-                self._process(audio, "ptt")
-            return {"running": self.running, "simulated_seconds": seconds}
+            if self._stop.is_set() or self.is_busy():
+                return {"error": "试录已中断"}
+            if not len(audio) or not np.all(np.isfinite(audio)):
+                return {"error": "麦克风未返回有效数据"}
+            peak = float(np.max(np.abs(audio)))
+            if peak > 8:
+                return {"error": "麦克风返回无效音频"}
+            text = ""
+            if not level_only and peak:
+                text = self.asr.transcribe(_trim_silence(audio, self.sr), self.sr).text
+            return {"text": text, "level": min(100, round(100 * peak))}
         finally:
-            if release is not None:
-                release()
-            self.state = "idle"
             self._capture_lock.release()
 
-    def _process(self, audio, source: str | None = None):
+    def record_for(self, seconds):
+        """兼容旧的本地试录入口，始终禁止执行回调。"""
+        return self.test_input(seconds)
+
+    def _process(self, audio, source: str | None = None, capture=None):
         if self._stop.is_set() or self.is_busy():
             return
         if len(audio) < int(self.min_hold_s * self.sr):
@@ -363,9 +370,12 @@ class PttListener:
         audio = _trim_silence(audio, self.sr)
         started = time.perf_counter()
         self.state = "thinking"
+        generation = getattr(self, "_work_gen", 0)
         res = self.asr.transcribe(audio, self.sr)
-        if self._stop.is_set():
+        if self._stop.is_set() or generation != getattr(self, "_work_gen", 0):
             return
+        if not getattr(self.wheel, "error", None):
+            self.error = None
         meta = {"record_s": round(len(audio) / self.sr, 2),
                 "asr_ms": round((time.perf_counter() - started) * 1000),
                 "asr_model": getattr(self.asr, "key", "?")}
@@ -376,7 +386,7 @@ class PttListener:
         print(f"🎙 听到{label}：「{res.text}」", file=self.out)
         callback = (self.on_analysis_result if source == "analysis"
                     else self.on_result)
-        callback(res.text, {**meta, "source": source})
+        callback(res.text, {**meta, "source": source, "_capture": capture})
 
     def _work_loop(self, gen: int) -> None:
         """串行执行识别/回调（审计 R01）。轮询线程只投递录音，不等模型。
@@ -392,7 +402,7 @@ class PttListener:
             try:
                 if gen != getattr(self, "_work_gen", 0):
                     return
-                self._process(audio, source)
+                self._process(audio, source, *releases[1:])
             except Exception as exc:  # noqa: BLE001
                 if gen != getattr(self, "_work_gen", 0):
                     return
@@ -441,10 +451,16 @@ class PttListener:
             else:
                 time.sleep(self.poll_s)
                 continue
+            if not self._capture_lock.acquire(blocking=False):
+                # 本地试录时按下的键不应在测试结束后转为正式口令。
+                while pressed() and not self._stop.is_set():
+                    self._stop.wait(self.poll_s)
+                continue
             # 必须先抢占主动播报，再判断用户自己的音频是否在播。
             on_press = getattr(self, "on_press", None)
             release = on_press() if on_press else None
             if self.is_busy():
+                self._capture_lock.release()
                 if release is not None:
                     release()
                 self.stats["ignored_busy"] += 1
@@ -452,19 +468,19 @@ class PttListener:
                 while pressed() and not self._stop.is_set():
                     time.sleep(self.poll_s)
                 continue
-            if not self._capture_lock.acquire(blocking=False):
-                if release is not None:
-                    release()
-                self._stop.wait(self.poll_s)
-                continue
             self.pending_source = source
             self.state = "recording"
             try:
+                capture = self.capture_context() if self.capture_context else None
                 audio = self._record_while(lambda: not pressed())
                 # 审计 R01：只投递，不在轮询线程里跑识别+回调。
                 if not self._stop.is_set():
                     self.state = "thinking"
-                    self._work_q.put((audio, source, release))
+                    if capture is not None:
+                        capture["released_at"] = time.monotonic()
+                        self._work_q.put((audio, source, release, capture))
+                    else:
+                        self._work_q.put((audio, source, release))
                     release = None
                 else:
                     self.state = "idle"

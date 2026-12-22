@@ -112,31 +112,54 @@ class AdaptiveBreaker:
     比赛中有一次网络抖动很常见。只认「连续」超时。
     """
 
-    def __init__(self, threshold: int = 3):
+    def __init__(self, threshold: int = 3, *, cooldown_s=30., clock=None):
         self.threshold = threshold
+        self._lock = threading.Lock()
+        self._clock = clock or time.monotonic
+        self._cooldown = cooldown_s
+        self._retry_at = 0.
         self._consecutive_timeouts = 0
         self._state = "closed"
 
     @property
     def state(self) -> str:
-        return self._state
+        with self._lock:
+            if self._state == "open" and self._clock() >= self._retry_at:
+                return "half_open"
+            return self._state
 
     def record(self, latency_ms: float, timed_out: bool) -> None:
-        if timed_out:
-            self._consecutive_timeouts += 1
-            if self._consecutive_timeouts >= self.threshold:
-                self._state = "open"
-        else:
-            self._consecutive_timeouts = 0
-            self._state = "closed"
+        with self._lock:
+            if timed_out:
+                self._consecutive_timeouts += 1
+                if self._consecutive_timeouts >= self.threshold:
+                    self._state = "open"
+                    self._retry_at = self._clock() + self._cooldown
+            else:
+                self._consecutive_timeouts = 0
+                self._state = "closed"
 
     def should_skip(self) -> bool:
-        return self._state == "open"
+        return self.state in ("open", "probing")
+
+    def acquire(self, rate_gate) -> bool:
+        """状态查询不占用试探机会。真正发请求前原子取得额度和试探权。"""
+        with self._lock:
+            if self._state == "probing" or (
+                    self._state == "open" and self._clock() < self._retry_at):
+                return False
+            if not rate_gate.acquire():
+                return False
+            if self._state == "open":
+                self._state = "probing"
+            return True
 
     def reset_half_open(self) -> None:
         """半开：放行一次试探。成功会经 `record` 自动回到 closed。"""
-        self._state = "closed"
-        self._consecutive_timeouts = self.threshold - 1
+        with self._lock:
+            self._state = "open"
+            self._retry_at = self._clock()
+            self._consecutive_timeouts = self.threshold - 1
 
 
 def system_prompt() -> str:

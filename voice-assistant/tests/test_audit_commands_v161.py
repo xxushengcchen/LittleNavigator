@@ -5,28 +5,22 @@ axle/side scope, and early cancellation returns before multi-service checks.
 Only voice-pack IO and the external SDK are replaced; parser/engine/controller
 remain real, and apply is wrapped (not stubbed) to catch late validation.
 """
-import io
 from unittest.mock import patch
 
 import pytest
 
-from src.car_control import CarController
 from src.command_match import match, parse_litres
-from src.engine import Assistant
 from src.telemetry import Snapshot
-from tests.test_engine_car import FakeSdk, fake_pack, make_cfg
+from tests.test_engine_car import FakeSdk, make_cfg, sdk_assistant
 
 
 @pytest.fixture
 def car_engine(tmp_path):
     cfg = make_cfg(tmp_path, cc_enabled=True, verify=False)
     sdk = FakeSdk()
-    # Prevent even constructing a real SDK; no device/backend is opened.
-    with patch.dict("sys.modules", {"irsdk": None}):
-        assistant = Assistant(cfg, no_play=True, out=io.StringIO())
-    assistant.car = CarController(cfg, sdk=sdk, out=io.StringIO())
+    assistant = sdk_assistant(cfg, sdk)
     assistant.snapshot = lambda: Snapshot(
-        connected=True, fuel_level=20.0, fuel_pct=0.5,
+        connected=True, session_id=(1, 0, 7), fuel_level=20.0, fuel_pct=0.5,
         pit_sv_flags=0xFF, pit_sv_fuel=10.0,
     )
     with patch.object(assistant.car, "apply", wraps=assistant.car.apply) as apply:
@@ -69,7 +63,7 @@ def test_a01_exclusions_without_remaining_positive_corners_never_apply(car_engin
     "加10到20升油", "加10-20升", "加十至二十升", "加10~20升",
     "加1.5升油", "加零点五升油", "加10.0升", "加1。5升", "加一点五升",
     "加10升20升", "加10升和20升", "加10加仑油", "加油10gal",
-    "加油10", "加121升", "加零升", "加0升", "加一二升", "加十十升",
+    "加油", "帮我加实生油", "加油10", "加121升", "加零升", "加0升", "加一二升", "加十十升",
     "加1 0升", "加一 二升", "加1e+2升", "加１．５升油",
 ])
 def test_a02_whole_quantity_token(car_engine, text):
@@ -117,7 +111,9 @@ def test_a04_multi_service_is_rejected_before_any_send(car_engine, text):
     ("加120升", {"kind": "fuel", "litres": 120.0}, [(2, 120)]),
     ("加一百二十升", {"kind": "fuel", "litres": 120.0}, [(2, 120)]),
     ("我要进站了帮我加10升油", {"kind": "fuel", "litres": 10.0}, [(2, 10)]),
-    ("加油", {"kind": "fuel", "litres": None}, [(2, 0)]),
+    ("帮我加十生油", {"kind": "fuel", "litres": 10.0}, [(2, 10)]),
+    ("关闭挡风清洁", {"kind": "clear_ws"}, [(9, 0)]),
+    ("清空进站服务", {"kind": "clear"}, [(0, 0)]),
     ("加满", {"kind": "fuel", "full": True, "litres": None}, [(2, 20)]),
     ("清空进站", {"kind": "clear"}, [(0, 0)]),
     ("全部取消", {"kind": "clear"}, [(0, 0)]),

@@ -69,14 +69,15 @@ class CarControlError(RuntimeError):
 class CarController:
     """进站服务的执行器。`sdk` 可注入，便于在没装 pyirsdk 的机器上测。"""
 
-    def __init__(self, cfg: dict | None = None, sdk=None, out=None):
+    def __init__(self, cfg: dict | None = None, sdk=None, out=None, *, simulated=False):
         import sys
 
         cc = (cfg or {}).get("car_control") or {}
         self.enabled = bool(cc.get("enabled", False))
         self.verify = bool(cc.get("verify", True))
         self.out = out or sys.stdout
-        self.sdk = sdk
+        self.simulated = simulated or (cfg or {}).get("telemetry", {}).get("provider") == "sim"
+        self.sdk = None if self.simulated else sdk
         self._owns_sdk = sdk is None
         self._connection_lock = threading.RLock()
         # 审计 R08：available 检查与真正的 pit_command 必须是同一个临界区，
@@ -86,8 +87,8 @@ class CarController:
         self._send_lock = threading.RLock()
         self._next_connect_at = 0.0
         self._closed = False
-        self._err: str | None = None
-        if self.sdk is None and self.enabled:
+        self._err = "模拟模式禁止向游戏发送进站指令" if self.simulated else None
+        if not self.simulated and self.sdk is None and self.enabled:
             try:
                 import irsdk  # type: ignore
                 self.sdk = irsdk.IRSDK()
@@ -99,7 +100,7 @@ class CarController:
     def available(self) -> bool:
         """独立连接共享内存；重连只恢复连接，绝不重放操作。"""
         with self._connection_lock:
-            if self._closed or not self.enabled or self.sdk is None:
+            if self.simulated or self._closed or not self.enabled or self.sdk is None:
                 return False
             try:
                 if self.sdk.is_initialized and self.sdk.is_connected:
@@ -146,8 +147,10 @@ class CarController:
                 "error": self._err}
 
     # ------------------------------------------------------------------
-    def _send(self, mode: int, var: int = 0) -> None:
+    def _send(self, mode: int, var: int = 0, *, guard=None) -> None:
         """发一条广播。失败一律抛 CarControlError。"""
+        if self.simulated:
+            raise CarControlError("模拟模式禁止向游戏发送进站指令")
         if not self.enabled:
             raise CarControlError("改车功能未启用")
         if self.sdk is None:
@@ -160,6 +163,10 @@ class CarController:
                 raise CarControlError(self._err or "未连接游戏，改车指令没有发出")
             if self._closed:          # available() 可能内部重连，再确认一次
                 raise CarControlError("改车控制器已关闭，指令没有发出")
+            if guard is not None:
+                reason = guard()
+                if reason:
+                    raise CarControlError(reason)
             try:
                 # pyirsdk 的 pit_command(mode, var) 内部就是 BroadcastMsg.pit_command
                 self.sdk.pit_command(mode, int(var))
@@ -183,55 +190,50 @@ class CarController:
             return FLAG_FR
         return 0            # clear 类：验证方式是「这些位都灭了」
 
-    def apply(self, action: dict) -> dict:
+    def apply(self, action: dict, *, guard=None) -> dict:
         """执行一条已解析的动作，返回结果。不抛异常给引擎。"""
         kind = action.get("kind")
         sent: list[int] = []
+
+        def send(mode, value=0):
+            self._send(mode, value, guard=guard)
+            sent.append(mode)
+
         try:
             if kind == "clear":
-                self._send(PIT_CLEAR)
-                sent.append(PIT_CLEAR)
+                send(PIT_CLEAR)
             elif kind == "clear_tires":
-                self._send(PIT_CLEAR_TIRES)
-                sent.append(PIT_CLEAR_TIRES)
+                send(PIT_CLEAR_TIRES)
             elif kind == "clear_fuel":
                 # 撤销加油勾选，不改油量本身
-                self._send(PIT_CLEAR_FUEL)
-                sent.append(PIT_CLEAR_FUEL)
+                send(PIT_CLEAR_FUEL)
             elif kind == "clear_ws":
                 # 撤销清洁挡风勾选
-                self._send(PIT_CLEAR_WS)
-                sent.append(PIT_CLEAR_WS)
+                send(PIT_CLEAR_WS)
             elif kind == "clear_fr":
                 # 撤销快修勾选
-                self._send(PIT_CLEAR_FR)
-                sent.append(PIT_CLEAR_FR)
+                send(PIT_CLEAR_FR)
             elif kind == "tyre":
                 corners = list(dict.fromkeys(action.get("corners") or []))
                 if not corners or any(corner not in _CORNER_CMD for corner in corners):
                     raise CarControlError("没有有效的换胎角位")
                 # 勾选SDK命令只会追加，默认四胎已勾时必须先取消再选指定侧。
                 if set(corners) != set(_CORNER_CMD):
-                    self._send(PIT_CLEAR_TIRES)
-                    sent.append(PIT_CLEAR_TIRES)
+                    send(PIT_CLEAR_TIRES)
                 for corner in corners:
                     pressure = int(action.get("pressure_kpa") or 0)
-                    self._send(_CORNER_CMD[corner], pressure)
-                    sent.append(_CORNER_CMD[corner])
+                    send(_CORNER_CMD[corner], pressure)
             elif kind == "fuel":
                 litres = action.get("litres")
-                if litres is not None and (not isinstance(litres, (int, float))
+                if (not isinstance(litres, (int, float)) or isinstance(litres, bool)
                         or not math.isfinite(litres) or not float(litres).is_integer()
                         or not FUEL_MIN_L <= litres <= FUEL_MAX_L):
                     raise CarControlError("进站广播只支持 1–120 的整数升数，小数不会取整发送")
-                self._send(PIT_FUEL, int(litres) if litres is not None else 0)
-                sent.append(PIT_FUEL)
+                send(PIT_FUEL, int(litres))
             elif kind == "tearoff":
-                self._send(PIT_WS)
-                sent.append(PIT_WS)
+                send(PIT_WS)
             elif kind == "fast_repair":
-                self._send(PIT_FR)
-                sent.append(PIT_FR)
+                send(PIT_FR)
             else:
                 raise CarControlError(f"未知动作：{kind}")
         except CarControlError as exc:

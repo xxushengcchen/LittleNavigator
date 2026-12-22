@@ -28,7 +28,7 @@ from .player import Player
 from .proactive_radio import ProactiveRadio
 from .query_class import QueryKind, asks_lap_gap, classify
 from .segment_rules import is_full_split
-from .tts_engine import TtsEngine
+from .tts_engine import TtsEngine, TtsError
 
 # 进站控制确定性播报话术（经 TTS 合成或直接显示在界面与 Overlay）
 CC_CONFIRM_TEXT: dict[str, str] = {
@@ -75,6 +75,8 @@ def exclusive(fn):
 
 class Assistant:
     _ai_epoch = 0
+    _pit_epoch = 0
+    _simulated = False
 
     def __init__(self, cfg: dict, *, no_play: bool = False,
                  force_sim: bool = False, sim_advance: bool = False,
@@ -91,6 +93,7 @@ class Assistant:
 
         self.tel, self.tel_warn = telemetry.build(
             cfg, force_sim=force_sim, sim_advance=sim_advance)
+        self._simulated = force_sim or isinstance(self.tel, telemetry.SimTelemetry)
         self.derive = telemetry.DerivedTracker(
             cfg["telemetry"]["ring_buffer"]["keep_laps"])
 
@@ -121,7 +124,7 @@ class Assistant:
         self.ai: AiPipeline | None = self._build_ai(cfg)
 
         try:
-            self.car = car_control.CarController(cfg, out=self.out)
+            self.car = car_control.CarController(cfg, out=self.out, simulated=self._simulated)
         except Exception as exc:      # noqa: BLE001
             print(f"  ⚠ 改车控制器初始化失败：{exc}", file=self.out)
             self.car = None
@@ -199,6 +202,10 @@ class Assistant:
         if adapter == "local":
             info = self.tts.local_status()
             return {"adapter": "local", **info}
+        try:
+            self.tts.require_cloud_config()
+        except TtsError as exc:
+            return {"adapter": adapter, "ready": False, "model_dir": "", "error": str(exc)}
         return {"adapter": adapter, "ready": True, "model_dir": "", "error": None}
 
     def tts_preview(self, voice: str) -> TtsEngine | None:
@@ -234,9 +241,8 @@ class Assistant:
                   "car": bool(getattr(self, "car", None) and self.car.enabled)}
         old_ai = (self.cfg or {}).get("ai") or {}
         new_ai = (cfg or {}).get("ai") or {}
-        ai_keys = ("enabled", "model", "base_url", "api_key",
-                   "provider", "tts", "thinking_mode")
-        ai_changed = any(old_ai.get(k) != new_ai.get(k) for k in ai_keys)
+        ai_changed = old_ai != new_ai
+        car_changed = self.cfg.get("car_control") != cfg.get("car_control")
         self.cfg = cfg
         if ai_changed:
             self.cancel_ai()
@@ -244,23 +250,30 @@ class Assistant:
             if release is not None:
                 release()
 
-        self.tts = self._build_tts(cfg)
-        try:
-            self.ai = self._build_ai(cfg)
-        except Exception as exc:      # noqa: BLE001
-            print(f"  ⚠ AI 重建失败：{exc}", file=self.out)
-            self.ai = None
+            if old_ai.get("tts") != new_ai.get("tts") or not hasattr(self, "tts"):
+                self.tts = self._build_tts(cfg)
+            previous = self.ai
+            replacement = self._build_ai(cfg)
+            if previous is not None and replacement is not None:
+                if previous.rate_limit_per_min == replacement.rate_limit_per_min:
+                    replacement.rate_gate = previous.rate_gate
+                if all(old_ai.get(k) == new_ai.get(k)
+                       for k in ("provider", "base_url", "model", "api_key")):
+                    replacement.breaker = previous.breaker
+            self.ai = replacement
 
-        if self.car is not None:
-            self.car.close()
-        try:
-            self.car = car_control.CarController(cfg, out=self.out)
-        except Exception as exc:      # noqa: BLE001
-            print(f"  ⚠ 改车控制器重建失败：{exc}", file=self.out)
-            self.car = None
+        if car_changed or self.car is None:
+            if self.car is not None:
+                self.car.close()
+            try:
+                self.car = car_control.CarController(cfg, out=self.out, simulated=self._simulated)
+            except Exception as exc:      # noqa: BLE001
+                print(f"  ⚠ 改车控制器重建失败：{exc}", file=self.out)
+                self.car = None
+            self._pit_epoch += 1
 
         after = {"ai": self.ai is not None,
-                 "tts": self.tts is not None,
+                 "tts": getattr(self, "tts", None) is not None,
                  "car": bool(self.car and self.car.enabled)}
         return {"before": before, "after": after}
 
@@ -339,6 +352,7 @@ class Assistant:
         """
         p = lambda s: print(s, file=self.out)  # noqa: E731
         extra = dict(extra or {})
+        capture = extra.pop("_capture", {})  # 不把临时场次校验信息写入日志。
         clean = (text or "").strip()
         self.set_heard(clean)
         self._live(state="thinking", answer="", error="")
@@ -368,7 +382,7 @@ class Assistant:
 
         # 2) 确定性进站控制：绝不经过大模型
         if kind in (QueryKind.OPERATION, QueryKind.UNKNOWN):
-            handled = self._try_car_command(clean, rec)
+            handled = self._try_car_command(clean, rec, capture)
             if handled is not None:
                 return handled
 
@@ -409,7 +423,7 @@ class Assistant:
             return rec
 
         if not self.ai.available:
-            msg = ("模型连续超时，已暂时熔断，请稍后再试。"
+            msg = ("模型连续超时，已暂时熔断。30 秒后可重试，或测试连接恢复。"
                    if self.ai.breaker.should_skip()
                    else "AI 尚未填写完整的接口地址与 API Key。")
             p(f"  ✗ {msg}")
@@ -475,7 +489,35 @@ class Assistant:
         except Exception:      # noqa: BLE001
             return None
 
-    def _try_car_command(self, text: str, rec: dict) -> dict | None:
+    def capture_context(self) -> dict:
+        """录音开始时记录授权与连接代次。热重载或重连不得复用旧口令。"""
+        epoch = self._pit_epoch
+        s = self.snapshot()
+        return {"session": s.session_id, "connection": s.connection_epoch,
+                "authorized": bool(s.connected and self.car and self.car.enabled),
+                "epoch": epoch, "captured_at": time.monotonic()}
+
+    def _pit_blocker(self, s, capture=None, *, check_age=True):
+        if self.car is None or not self.car.enabled:
+            return NO_CAR_CONTROL_TEXT
+        if self._simulated or s.source == "sim":
+            return "模拟模式只允许预检，不会修改游戏。"
+        if not s.connected:
+            return "游戏未连接，进站指令未执行。"
+        if not s.session_id or None in s.session_id:
+            return "无法确认当前场次，请稍后重说进站指令。"
+        if capture is not None:
+            if not capture.get("authorized") or capture.get("epoch") != self._pit_epoch:
+                return "进站授权已变化，请重新下达口令。"
+            if (capture.get("session") != s.session_id
+                    or capture.get("connection") != s.connection_epoch):
+                return "已切换场次或重新连接，旧进站口令已取消。"
+            released = capture.get("released_at", capture["captured_at"])
+            if check_age and time.monotonic() - released > 5.:
+                return "进站口令等待超过五秒，已取消，请重说。"
+        return None
+
+    def _try_car_command(self, text: str, rec: dict, capture) -> dict | None:
         p = lambda s: print(s, file=self.out)  # noqa: E731
         action = command_match.match(text)
         if action is None:
@@ -491,10 +533,18 @@ class Assistant:
             self._log(self.miss_log, rec)
             return rec
 
-        if self.car is None or not self.car.enabled:
-            p("  ✗ 改车未启用")
-            rec.update({"ok": False, "text": NO_CAR_CONTROL_TEXT, "reason": "改车功能未启用"})
-            self._speak_text(NO_CAR_CONTROL_TEXT)
+        # 同步输入使用当前场次。排队的语音若没有采集信息，绝不能补认当前场次。
+        if capture == {}:
+            capture = self.capture_context()
+
+        def guard():
+            return self._pit_blocker(self.snapshot(), capture or {})
+
+        reason = guard()
+        if reason:
+            p(f"  ✗ {reason}")
+            rec.update({"ok": False, "text": reason, "reason": reason})
+            self._speak_text(reason)
             self._log(self.miss_log, rec)
             return rec
 
@@ -519,7 +569,7 @@ class Assistant:
                 action["litres"] = decision["litres"]
             rec["cc_action"] = dict(action)
 
-        result = self.car.apply(action)
+        result = self.car.apply(action, guard=guard)
         rec.update({"cc_sent": result.get("sent"),
                     "cc_error": result.get("error")})
         if not result.get("ok"):
@@ -534,6 +584,10 @@ class Assistant:
             verified = self.car.verify_applied(
                 action, lambda: self.snapshot().pit_sv_flags,
                 read_fuel=lambda: self.snapshot().pit_sv_fuel)
+            # 切场后的黑框即使恰好与目标相同，也不能用于确认旧场次。
+            changed = self._pit_blocker(self.snapshot(), capture, check_age=False)
+            if changed:
+                verified = {"verified": False, "reason": changed}
             rec["cc_verified"] = verified
             p(f"  改车回读：{verified}")
 
@@ -767,6 +821,7 @@ class Assistant:
         snap = self.snapshot()
         cc = self.peek_car_command(clean)
         kind = QueryKind.OPERATION if cc is not None else classify(clean, None)
+        blocked = None
 
         if not clean:
             pre = {"state": "miss", "label": "输入为空", "detail": EMPTY_HEARD_TEXT}
@@ -776,8 +831,15 @@ class Assistant:
             route_target = "segment_full_split"
         elif cc is not None:
             if cc.get("kind") == "unsupported":
-                pre = {"state": "miss", "label": "不支持的改车项",
-                       "detail": cc.get("reason") or UNSUPPORTED_OP_TEXT}
+                blocked = cc.get("reason") or UNSUPPORTED_OP_TEXT
+            else:
+                blocked = self._pit_blocker(snap)
+                if not blocked and not self.car.available:
+                    blocked = "进站控制尚未连接游戏，请稍后重试。"
+                if not blocked and cc.get("full"):
+                    blocked = self._fill_decision({})["reason"]
+            if blocked:
+                pre = {"state": "miss", "label": "进站控制不可执行", "detail": blocked}
             else:
                 pre = {"state": "hit", "label": f"进站控制 · {cc.get('kind')}",
                        "detail": "确定性本地词表命中，执行后会直接更改游戏进站勾选（不经过 AI）"}
@@ -806,7 +868,8 @@ class Assistant:
         elif not self.ai.available:
             ai_check = {"state": "miss",
                         "label": "已熔断" if self.ai.breaker.should_skip() else "缺密钥或地址",
-                        "detail": "模型当前不可用，请检查配置或稍后重试"}
+                        "detail": ("模型连续超时，30 秒后可重试，或测试连接恢复。"
+                                   if self.ai.breaker.should_skip() else "请检查模型配置。")}
         else:
             model_name = ((self.cfg.get("ai") or {}).get("model") or "已配置模型")
             ai_check = {"state": "hit", "label": f"就绪 · {model_name}",
@@ -832,13 +895,14 @@ class Assistant:
             "text": clean,
             "kind": kind.value,
             "route": route_target,
+            "can_execute": blocked is None,
             "cc_action": cc,
             "precheck": pre,
             "ai_check": ai_check,
             "tts_check": tts_check,
             "intent_ms": round((time.perf_counter() - t0) * 1000, 1),
             "snapshot": self.snapshot_fields(snap),
-            "note": ("预览本身不会调用大模型、改车或播报。" if route_target != "car_control"
+            "note": blocked or ("预览本身不会调用大模型、改车或播报。" if route_target != "car_control"
                      else "这句话是进站控制指令，点击下方按钮会实际修改游戏进站勾选。"),
         }
 
@@ -848,6 +912,7 @@ class Assistant:
             "connected": bool(s.connected), "source": s.source,
             "air_temp": s.air_temp, "track_temp": s.track_temp,
             "track_wetness": s.track_wetness, "skies": s.skies,
+            "track_wetness_label": s.wetness_label(),
             "precip": s.precip, "declared_wet": s.declared_wet,
             "fuel_level": s.fuel_level, "fuel_per_lap": s.fuel_per_lap,
             "laps_of_fuel": s.laps_of_fuel,

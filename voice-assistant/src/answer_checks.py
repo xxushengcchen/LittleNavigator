@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import math
 import re
 
 from .race_context import ALLOWED_FIELDS
@@ -47,7 +48,11 @@ _CN_MEASURE_PATTERNS = (
 )
 
 # 「第 4 名」这类序数词里的数字按名次处理，不与其它候选值混用
-_ORDINAL_RE = re.compile(r"第\s*(\d+)\s*(?:名|位)")
+_ORDINAL_RE = re.compile(r"第\s*(\d+|[一二两三四五六七八九十]+)\s*[名位]")
+_RANK_RE = re.compile(
+    r"排(?:名|在)?\s*第?\s*(\d+|[一二两三四五六七八九十]+)(?:\s*[名位]|(?=\s*[,，。！!]|$))")
+_CLASS_POSITION = re.compile(r"(?:组别|组内|同组|分组|本组)(?:中|内)?(?:排名|排在|排)?\s*$")
+_P_POSITION_RE = re.compile(r"(?<![a-zA-Z])P\s*(\d+)(?![a-zA-Z\d])", re.I)
 
 # 百分比：模型会把 0-1 的比例说成 62%
 _PERCENT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*%")
@@ -164,7 +169,7 @@ _UNIT_FIELD_CATEGORIES: dict[str, set[str]] = {
 _UNIT_TOKENS: tuple[tuple[str, str], ...] = (
     ("公里每小时", "speed"), ("公里/小时", "speed"), ("km/h", "speed"),
     ("摄氏度", "temp"), ("℃", "temp"),
-    ("圈", "laps"), ("升", "fuel"), ("秒", "seconds"), ("分", "seconds"),
+    ("圈", "laps"), ("升", "fuel"), ("L", "fuel"), ("秒", "seconds"), ("分", "seconds"),
     ("度", "temp"), ("公里", "speed"), ("档", "gear"), ("名", "position"),
     ("位", "position"),
 )
@@ -316,9 +321,18 @@ def check_track_wetness(answer: str, ctx: dict) -> str | None:
     return None
 
 
+_TO_FINISH = r"(?:完赛|跑完(?:比赛|全程)?(?!\s*(?:\d|[一二两三四五六七八九十]))|(?:跑|坚持|撑)?到终点)"
 _FUEL_FINISH = re.compile(
-    r"(?:油量?|燃油)(?:肯定|一定|完全|还|仍然|当前|目前|现在|已经)*(?:够用|足够完赛|够(?:跑|坚持|撑)到终点|够完赛)"
+    r"(?:燃油|油量?)(?:肯定|一定|完全|还|仍然|当前|目前|现在|已经|是|很)*"
+    rf"(?:足?够用|充足|足?够(?=$|[。！\s])|(?:足?够|能|可以){_TO_FINISH})"
 )
+_FUEL_SHORT = re.compile(
+    r"(?:燃油|油量?)(?:肯定|一定|完全|还|仍然|当前|目前|现在|已经|是)*"
+    r"(?:不够(?:用|跑完|完赛)?|不足(?:以完赛)?|无法完赛|撑不到终点)"
+)
+_FINISH_QUESTION = re.compile(r"完赛|跑完|终点|油.*够(?:用)?[吗么不]")
+_FINISH_YES = re.compile(rf"^(?:可以|足够|够用|够了|够|能){_TO_FINISH}?$")
+_FINISH_NO = re.compile(rf"^(?:不够|不够用|不能|无法|不足以){_TO_FINISH}?$")
 _CAR_HEALTH = re.compile(
     r"(?:车况|整车|发动机|引擎|车辆状态)(?:都|一切|很|目前|当前|是)?(?:正常|没(?:有)?问题|无异常)"
 )
@@ -362,9 +376,17 @@ def _asserts_conclusion(answer: str, pattern: re.Pattern) -> bool:
 def check_race_conclusions(answer: str, ctx: dict, question: str) -> str | None:
     if _asserts_conclusion(answer, _CAR_HEALTH):
         return "车况结论不能由车速、挡位或单项温度确定"
-    if (ctx.get("derived", {}).get("laps_spare") is None
-            and _asserts_conclusion(answer, _FUEL_FINISH)):
-        return "没有可靠的剩余圈数，无法确认油量能否撑到完赛"
+    fuel_question = ("油" in (question or "") and _FINISH_QUESTION.search(question))
+    enough = _asserts_conclusion(answer, _FUEL_FINISH) or (
+        fuel_question and _asserts_conclusion(answer, _FINISH_YES))
+    short = _asserts_conclusion(answer, _FUEL_SHORT) or (
+        fuel_question and _asserts_conclusion(answer, _FINISH_NO))
+    if enough or short:
+        spare = ctx.get("derived", {}).get("laps_spare")
+        if isinstance(spare, bool) or not isinstance(spare, (float, int)) or not math.isfinite(spare):
+            return "没有可靠的剩余圈数，无法确认油量能否撑到完赛"
+        if (enough and spare < 0) or (short and spare >= 0):
+            return "完赛结论与当前油量续航和赛程剩余圈数不符"
     if not any(word in question for word in ("差距", "距离", "秒差", "更近")):
         return None
     now = ctx.get("now", {})
@@ -582,6 +604,33 @@ def _check_segments(text: str, stripped: str, ctx: dict) -> tuple[str | None, st
     return None, stripped
 
 
+def _race_quantity(text: str, match: re.Match, unit: tuple[str, str] | None,
+                   question: str) -> str | None:
+    """把当前这次出现的数字绑定到具体字段，不能跨分句借用数值。"""
+    if not unit:
+        return None
+    before = re.split(r"[，,。；;！!？?\n]", text[:match.start()])[-1].strip()
+    after = text[match.end():].lstrip()[len(unit[0]):].lstrip()
+    if unit[1] == "fuel":
+        if re.search(r"每圈|单圈|圈耗|油耗", before) or after.startswith(("/圈", "每圈")):
+            return "fuel_per_lap"
+        if re.search(r"油量|燃油|还剩|剩余|剩下|当前|现在|有油", before) or after.startswith("油"):
+            return "fuel_level"
+    if unit[1] == "laps":
+        if re.search(r"富余|余量|还多|还差|还缺|多出", before):
+            return "laps_spare"
+        if re.search(r"续航|够跑|还能跑|可以跑|可跑|能撑|油.*(?:够|剩|跑|支持|坚持)", before) or after.startswith("油"):
+            return "laps_of_fuel"
+        if re.search(r"总共|全程|比赛共|总计|总圈数", before):
+            return "total_laps"
+        if re.search(r"(?:赛程|比赛).*(?:剩|还有)|距终点|完赛还需|剩余圈数", before):
+            return "laps_remain"
+        if (re.fullmatch(r"(?:估计|预计|大概|约|能跑|可跑|仅剩|只剩|还有|还剩|\s)*", before)
+                and re.search(r"续航|油.*(?:几圈|多少圈|能跑|够跑)", question or "")):
+            return "laps_of_fuel"
+    return None
+
+
 def check_numbers(answer: str, ctx: dict, question: str) -> str | None:
     """回答里的每个数字都必须能在上下文中找到出处。"""
     text = answer or ""
@@ -598,6 +647,17 @@ def check_numbers(answer: str, ctx: dict, question: str) -> str | None:
     if segment_error:
         return segment_error
 
+    # 名次只豁免匹配到的这一处。包括此前当作量词放行的「第一名」。
+    now = ctx.get("now", {})
+    for pattern in (_RANK_RE, _ORDINAL_RE, _P_POSITION_RE):
+        for ordinal in pattern.finditer(stripped):
+            prefix = stripped[:ordinal.start()].rstrip()
+            field = "class_position" if _CLASS_POSITION.search(prefix) else "position"
+            position = _sector_number(ordinal.group(1))
+            if not position or position != now.get(field):
+                return f"名次 {ordinal.group()} 与遥测不符"
+        stripped = pattern.sub(" ", stripped)
+
     # 中文数字一律拒绝：让它改用阿拉伯数字，比猜「一点八」的含义可靠。
     # 先摘掉量词搭配（「上一圈」的「一」不是数值），再判断剩下的有没有中文数字。
     # 例外：问题里本来就有的说法（用户自己说了「五圈」）。
@@ -612,8 +672,7 @@ def check_numbers(answer: str, ctx: dict, question: str) -> str | None:
     numbers = _flatten(ctx)
     premises = _question_premises(question)
 
-    ordinals = {float(x) for x in _ORDINAL_RE.findall(text)}
-    percents = {float(x) for x in _PERCENT_RE.findall(text)}
+    percents = {m.span(1) for m in _PERCENT_RE.finditer(stripped)}
     min_sec_seconds = _seconds_from_min_sec(text)
 
     # 分秒表述的数字已从 stripped 里整段移除，因此这里不再需要「字面量跳过表」。
@@ -622,26 +681,32 @@ def check_numbers(answer: str, ctx: dict, question: str) -> str | None:
     for match in _NUM_RE.finditer(stripped):
         # 「Q2」「V8」这类代号里的数字不是计量值，跳过。
         neighbour = stripped[max(0, match.start() - 1):match.end() + 1]
-        if _ALNUM_RE.search(neighbour):
+        unit = _following_unit(stripped, match.end())
+        if _ALNUM_RE.search(neighbour) and not unit:
             continue
         literal = match.group()
         unsigned = float(literal)
+        field = _race_quantity(stripped, match, unit, question)
+        if field:
+            expected = (ctx.get("session", {}).get(field) if field == "total_laps"
+                        else now.get(field, ctx.get("derived", {}).get(field)))
+            value = _signed_value(stripped, match)
+            if field == "laps_spare" and re.search(r"还[差缺]\s*$", stripped[:match.start()]):
+                value = -unsigned
+            if (isinstance(expected, bool) or not isinstance(expected, (int, float))
+                    or not math.isfinite(expected) or abs(value - expected) > _tolerance(literal)):
+                return f"数值 {literal} 与当前 {field} 不符"
+            continue
         # 用户当前提给出的比较数值可以复述（「确实慢了 0.3 秒」）；
         # 问题里普通出现的数字不豁免（审计 A10：不能拿问题数字给断言洗白）。
-        if unsigned in premises:
-            continue
-        # 序数：必须与 position / class_position 之一相符，否则拒绝
-        if unsigned in ordinals:
-            pos = [v for k, v in numbers if k.endswith("position")]
-            if any(abs(unsigned - p) <= 0.051 for p in pos):
-                continue
-            return f"名次 {literal} 与遥测不符"
         # 百分比：只接受 0-1 比例值 ×100（容差 0.5），不接受任意数值近似
-        if unsigned in percents:
+        if match.span() in percents:
             scaled = [c * 100 for _, c in numbers if 0.0 <= c <= 1.0]
             if any(abs(unsigned - s) <= 0.51 for s in scaled):
                 continue
             return f"百分比 {literal}% 在上下文中没有对应值"
+        if unsigned in premises:
+            continue
         # 普通数值：带符号比对（负号不能被当成同绝对值的正数）
         value = _signed_value(stripped, match)
         matched = [(path, candidate) for path, candidate in numbers
@@ -649,7 +714,6 @@ def check_numbers(answer: str, ctx: dict, question: str) -> str | None:
         if not matched:
             return f"数值 {literal} 在上下文中没有对应值"
         # 单位 → 字段绑定：18.4 升不能变成 18.4 圈（审计 A10）
-        unit = _following_unit(stripped, match.end())
         if unit is not None and not _unit_matches(unit[1], matched):
             return f"数值 {literal} 与单位「{unit[0]}」在上下文中没有对应字段"
 

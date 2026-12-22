@@ -40,7 +40,7 @@ _SETUP_NOUNS = ("tc", "abs", "刹车平衡", "刹车比", "胎压", "尾翼", "�
 _ALL_CORNERS = ("LF", "RF", "LR", "RR")
 
 _CLEAR_PATTERNS = (
-    re.compile(r"(清空|清除|清掉|取消)(所有)?进站"),
+    re.compile(r"(清空|清除|清掉|取消)(所有)?进站(服务)?"),
     re.compile(r"进站(设置)?(全清|清空|清除)"),
     re.compile(r"全部取消|全都取消"),
 )
@@ -62,11 +62,15 @@ _CLEAR_FUEL_PATTERNS = (
 )
 
 _CLEAR_WS_PATTERNS = (
+    re.compile(r"(关闭|取消)挡风清洁"),
+    # 只在完整的取消口令中接受实测的同音转写，不替换任意句子里的片段。
+    re.compile(r"(取消|不要|别)(私磨|撕磨)"),
     re.compile(r"(取消|不要|不用|别|先不)(撕膜|换挡风|清挡风|擦挡风|清洁挡风)"),
     re.compile(r"(撕膜|挡风)(不用了|取消|不要了|先不|算了)"),
 )
 
 _CLEAR_FR_PATTERNS = (
+    re.compile(r"(取消|不要|别)快(休|羞)"),
     re.compile(r"(取消|不要|不用|别|先不)(快修|快速维修|快速修复)"),
     re.compile(r"(快修|快速维修|快速修复)(不用了|取消|不要了|先不|算了)"),
 )
@@ -403,7 +407,7 @@ def match(text: str) -> dict | None:
     if "换" in q and corners:
         return {"kind": "tyre", "corners": corners}
 
-    # 5) 加油（「加十升油」「加10升」「加油」都算）
+    # 5) 加油必须指明整数升数或单独要求加满。
     #
     #    「加满」单独处理：广播命令的 var=0 语义是「沿用黑框里现有的量」，
     #    不是「加到满」。直接把加满当 var=0 发出去，用户以为会加满，
@@ -418,23 +422,29 @@ def match(text: str) -> dict | None:
             return {"kind": "unsupported",
                     "reason": "说不出具体升数，我不猜，你给个数字"}
         # 用原文取数：normalize 会把小数点和小数点后的数字吃掉
-        litres = parse_litres(raw)
-        if litres is None and _fuel_request_text(raw) != "加油":
+        # 只纠正紧跟明确数量的单位同音字。「实生」等模糊数字不能猜成十。
+        fuel_text = re.sub(r"(?<=[0-9零一二两三四五六七八九十百])生油", "升油", raw)
+        litres = parse_litres(fuel_text)
+        if litres is None:
+            if re.search(r"负|[-−]", raw):
+                return {"kind": "unsupported", "reason": "负数或区间不执行，请重说整数升数。"}
             return {"kind": "unsupported",
-                    "reason": "请明确说一个整数升数；负数、指数、区间、多数量或其他单位不执行"}
-        if litres is not None and re.search(r"[.。点]", _fuel_request_text(raw)):
+                    "reason": "没听清加油量，请重说一个整数升数，例如「加十升油」。"}
+        if re.search(r"[.。点]", _fuel_request_text(raw)):
             # 保留解析值供诊断/旧调用者读取，但不让小数进入 car.apply。
             return {"kind": "unsupported", "litres": litres,
                     "reason": "进站广播只支持整数升数，小数不会取整发送"}
-        if litres is not None and litres <= 0:
+        if litres <= 0:
             return {"kind": "unsupported", "reason": "油量不能为零或负数"}
-        if litres is not None and litres > FUEL_MAX_L:
+        if litres > FUEL_MAX_L:
             # 超出范围就拒绝，不能悄悄压到上限——用户说 999，
             # 我们加 120 也是错的，只是错得没那么明显。
             return {"kind": "unsupported",
                     "reason": f"{litres:.1f} 升超出合理范围，确认一下"}
         return {"kind": "fuel", "litres": litres}
 
+    if re.fullmatch(r"(?:取消|不要|别|关闭).*(?:快休|快羞|私磨|撕磨|是摸|进站服务)", body):
+        return {"kind": "unsupported", "reason": "没听清取消哪项，请重说完整的进站口令。"}
     return None
 
 

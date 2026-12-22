@@ -1397,9 +1397,7 @@ def main(argv: list[str] | None = None) -> int:
     url = f"http://127.0.0.1:{port}/"
     print(f"服务：{url}")
 
-    if not args.no_listen:
-        r = svc.start_listener()
-        print(f"PTT 监听：{'已启动' if r.get('running') else '未启动（' + str(r.get('error')) + '）'}")
+    svc.start_listener_on_launch(no_listen=args.no_listen)
 
     if args.no_window:
         print("（--no-window：只有服务，Ctrl+C 退出）")

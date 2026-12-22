@@ -7,7 +7,7 @@
 ## 密钥与配置
 
 - 本仓库不包含任何服务商的真实密钥。`config.yaml` 会随安装包分发，只放默认值。
-- 用户自己的密钥保存在本机 `%LOCALAPPDATA%\LittleNavigator\config.local.yaml`，或通过环境变量 `LITTLE_NAVIGATOR_AI_KEY` 提供；不要上传、截图或粘贴到 Issue / PR。
+- 界面输入的密钥仅在当前进程有效。也可以用环境变量 `LITTLE_NAVIGATOR_AI_KEY`、`LITTLE_NAVIGATOR_TTS_KEY` 分别提供问答与播报密钥。切换服务后请重新确认密钥与服务的对应关系。不要上传、截图或粘贴到 Issue / PR。
 - 如果怀疑密钥已泄露：先在服务商控制台**撤销旧密钥**，再生成新密钥并重新保存。只删除本地文件不足以止损。
 
 ## 安装包完整性
@@ -17,6 +17,5 @@
 
 ## 自动化检查
 
-- GitHub Secret Scanning 与 push protection 已启用。
-- GitHub Actions（`.github/workflows/secret-scan.yml`）在每次 push / PR 时对**全部 git 历史**运行 gitleaks 与项目自定义密钥规则，并每周兜底扫描一次。
+- 此分支停用了 GitHub Actions。暂存改动后运行 `python scripts/check_project.py`，其中的 `scripts/secret_scan.py --all` 扫描本地各引用可达的历史，`--staged` 扫描待提交的变更。浅克隆的扫描范围限于已获取的历史。仓库侧保护以 GitHub 实际设置为准。
 - 本地可选安装 pre-commit（见 `.pre-commit-config.yaml`），在提交前拦截密钥与本地专用路径。

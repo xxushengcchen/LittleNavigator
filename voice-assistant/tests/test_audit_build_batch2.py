@@ -26,6 +26,9 @@ PY = sys.executable
 def run(cmd, cwd, env=None, timeout=180):
     full_env = os.environ.copy()
     full_env.pop("DOUBAO_API_KEY", None)
+    # 临时仓库不能继承外层提交钩子或检验脚本的索引和仓库路径。
+    for key in ("GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"):
+        full_env.pop(key, None)
     if env:
         full_env.update(env)
     return subprocess.run(
@@ -406,12 +409,57 @@ class Q13Q14InstallerTests(unittest.TestCase):
 
 
 class Q03Q06GateTests(unittest.TestCase):
+    def test_local_gate_runs_real_regressions_and_reports_failure(self):
+        import runpy
+        from unittest.mock import patch
+
+        main = runpy.run_path(str(SCRIPTS / "check_project.py"))["main"]
+        with patch("subprocess.run") as execute:
+            execute.return_value.returncode = 1
+            self.assertNotEqual(main(), 0)
+        calls = [(c.kwargs["cwd"], c.args[0][1:]) for c in execute.call_args_list]
+        for check in ((ROOT, ["scripts/check_readme_links.py"]),
+                      (ROOT, ["scripts/secret_scan.py", "--all"]),
+                      (ROOT, ["scripts/secret_scan.py", "--staged"]),
+                      (ROOT / "voice-assistant", ["packaging/build_dist.py", "--check-config-only"]),
+                      (ROOT / "voice-assistant", ["-m", "pytest", "tests", "-q"])):
+            self.assertIn(check, calls)
+
     def test_ci_workflow_runs_real_regressions(self):
-        wf = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        workflows = ROOT / ".github" / "workflows"
+        ci = [workflows / name for name in ("ci.yml", "ci.yaml")]
+        if not any(path.is_file() for path in ci):
+            # 此分支已停用 Actions。用本地门禁，并确保新手文档仍能找到它。
+            self.assertIn("scripts/check_project.py", (ROOT / "DEVELOPMENT.md").read_text(encoding="utf-8"))
+            return
+        wf = "\n".join(path.read_text(encoding="utf-8") for path in ci if path.is_file())
         # CI 必须先装依赖再跑 pytest；Q 组用 stdlib unittest（runner 不保证带 pytest）。
         for token in ("check_readme_links.py", "test_audit_build_batch2",
                       "pytest", "check-config-only"):
             self.assertIn(token, wf)
+
+    def test_import_current_release_without_legacy_packs(self):
+        import runpy
+
+        load_assets = runpy.run_path(str(SCRIPTS / "import_runtime_assets.py"))["import_assets"]
+        with tempfile.TemporaryDirectory() as td:
+            source, dest = pathlib.Path(td) / "release", pathlib.Path(td) / "dev"
+            for name in ("sense-voice/model.int8.onnx", "sense-voice/tokens.txt",
+                         "tts/encoder.int8.onnx", "tts/decoder.int8.onnx", "tts/tokens.txt",
+                         "tts/vocos_24khz.onnx", "tts/lexicon.txt", "tts/prompt.wav",
+                         "tts/prompt.txt", "tts/espeak-ng-data/phontab", "tts/naiwa/prompt.wav"):
+                file = source / "models" / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(b"fixture")
+            (source / "config.local.yaml").write_text("private")
+            (source / "logs").mkdir()
+            (source / "logs/qa.jsonl").write_text("private")
+            load_assets(source, dest)
+            self.assertEqual([p.name for p in dest.iterdir()], ["models"])
+            self.assertEqual((dest / "models/tts/naiwa/prompt.wav").read_bytes(), b"fixture")
+            (source / "models/tts/tokens.txt").write_bytes(b"")
+            with self.assertRaises(FileNotFoundError):
+                load_assets(source, dest)
 
     def test_window_smoke_gate_rejects_false_green(self):
         with tempfile.TemporaryDirectory() as td:

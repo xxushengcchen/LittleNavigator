@@ -2,9 +2,10 @@
   const key = "little-navigator-theme";
   const themes = ["system", "light", "dark"];
   const media = matchMedia("(prefers-color-scheme: dark)");
+  const desktopTheme = document.querySelector('meta[name="desktop-theme"]')?.content;
   let preference = "system";
   try {
-    const saved = localStorage.getItem(key);
+    const saved = desktopTheme || localStorage.getItem(key);
     if (themes.includes(saved)) preference = saved;
   } catch {
     // Theme selection remains available for this page.
@@ -29,6 +30,7 @@
   }
 
   apply();
+  document.addEventListener("ln-restore-theme", event => setTheme(event.detail));
   document.addEventListener("DOMContentLoaded", apply);
   document.addEventListener("change", event => {
     if (event.target.matches("[data-theme-picker]")) setTheme(event.target.value);

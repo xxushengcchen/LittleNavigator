@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import math
 import os
 import pathlib
@@ -82,6 +84,7 @@ def migrate_user_data(destination: pathlib.Path) -> None:
 
 
 DEFAULTS: dict[str, Any] = {
+    "ui": {"theme": "system", "auto_listen": True},
     "telemetry": {
         "provider": "irsdk",
         "poll_hz": 60,
@@ -255,7 +258,8 @@ def without_api_keys(data: dict) -> dict:
     return clean
 
 
-def compose(user: dict, path: str | pathlib.Path | None = None) -> dict:
+def compose(user: dict, path: str | pathlib.Path | None = None, *,
+            read_env: bool = True) -> dict:
     """把用户层合成为一份完整配置并在返回前校验。"""
     cfg = _merge(DEFAULTS, without_api_keys(user))
     managed = path is None and installed_mode()
@@ -265,21 +269,52 @@ def compose(user: dict, path: str | pathlib.Path | None = None) -> dict:
         cfg["logging"]["qa_log"] = str(data / "logs" / "qa.jsonl")
         cfg["logging"]["miss_log"] = str(data / "logs" / "intent_miss.jsonl")
     _clamp_ai(cfg)
-    _apply_ai_env(cfg)
     cfg["_ai_learn_dir"] = str(_ai_learn_dir(
         pathlib.Path(path) if path is not None else None))
     validate(cfg)
+    if read_env:
+        _apply_ai_env(cfg)
     return cfg
 
 
+_CREDENTIAL_SCOPES = (
+    ("provider", "LITTLE_NAVIGATOR_AI_KEY"),
+    ("adapter", "LITTLE_NAVIGATOR_TTS_KEY"),
+)
+
+
+def _service_id(service: dict, kind: str) -> str:
+    """只标记目的服务，不保存旧 URL、密钥或密钥指纹。"""
+    address = service["base_url"].strip().rstrip("/")
+    identity = json.dumps([service[kind], address], ensure_ascii=False)
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()
+
+
 def _apply_ai_env(cfg: dict) -> None:
-    """环境变量里的密钥优先级最高，方便临时换 key 而不动配置文件。"""
-    key = os.environ.get("LITTLE_NAVIGATOR_AI_KEY")
-    if key:
-        cfg.setdefault("ai", {})["api_key"] = key
-    tts_key = os.environ.get("LITTLE_NAVIGATOR_TTS_KEY")
-    if tts_key:
-        cfg["ai"]["tts"]["api_key"] = tts_key
+    """只在启动时读取环境密钥。已更换服务的配置须与原目的服务一致。"""
+    ai = cfg["ai"]
+    for kind, env_name in _CREDENTIAL_SCOPES:
+        service = ai if kind == "provider" else ai["tts"]
+        key = os.environ.get(env_name)
+        if key and ("env_service" not in service or service["env_service"] == _service_id(service, kind)):
+            service["api_key"] = key
+
+
+def bind_session_keys(current: dict, candidate: dict, patch: dict, disk: dict) -> None:
+    """保存时只继承同服务会话值，包括空值。切换时固定环境密钥的原服务。"""
+    for kind, env_name in _CREDENTIAL_SCOPES:
+        path = ("ai",) if kind == "provider" else ("ai", "tts")
+        old, new, requested = current, candidate, patch
+        for part in path:
+            old, new, requested = old[part], new[part], requested.get(part, {})
+        old_id = _service_id(old, kind)
+        unchanged = old_id == _service_id(new, kind)
+        new["api_key"] = requested.get("api_key", old["api_key"] if unchanged else "")
+        if not unchanged and os.environ.get(env_name) and "env_service" not in new:
+            dest = disk
+            for part in path:
+                dest = dest.setdefault(part, {})
+            dest["env_service"] = new["env_service"] = old_id
 
 
 def _ai_learn_dir(origin: pathlib.Path | None = None) -> pathlib.Path:
@@ -304,6 +339,10 @@ def validate(cfg: dict) -> None:
     for section in DEFAULTS:
         if not isinstance(cfg.get(section), dict):
             raise ValueError(f"{section} 必须是配置对象")
+    if cfg["ui"].get("theme") not in ("system", "light", "dark"):
+        raise ValueError("ui.theme 必须为 system、light 或 dark")
+    if not isinstance(cfg["ui"].get("auto_listen"), bool):
+        raise ValueError("ui.auto_listen 必须为布尔值")
     if not isinstance(cfg["telemetry"].get("ring_buffer"), dict):
         raise ValueError("telemetry.ring_buffer 必须为对象")
     if not isinstance(cfg["playback"]["enabled"], bool):
@@ -416,7 +455,7 @@ def _validate_ai(cfg: dict) -> None:
         raise ValueError("ai.enabled 必须为布尔值")
     if ai.get("thinking_mode") not in THINKING_MODES:
         raise ValueError(f"ai.thinking_mode 必须是 {THINKING_MODES} 之一")
-    for key in ("base_url", "api_key", "model"):
+    for key in ("provider", "base_url", "api_key", "model"):
         if not isinstance(ai.get(key), str):
             raise ValueError(f"ai.{key} 必须为字符串")
     for key in ("timeout_s", "max_tokens", "max_answer_chars",

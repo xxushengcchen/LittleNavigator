@@ -269,7 +269,7 @@ class AiPipeline:
                 current = self.snapshot_provider()
                 if not current.connected:
                     return '游戏已断开'
-                for field in ('session_id', 'on_pit_road', 'in_pit_stall',
+                for field in ('session_id', 'connection_epoch', 'on_pit_road', 'in_pit_stall',
                               'fast_repairs_available', 'in_garage'):
                     before, after = getattr(snap, field, None), getattr(current, field, None)
                     if before is not None and after != before:
@@ -326,7 +326,7 @@ class AiPipeline:
         if self.client is None:
             return done(AiResult(reason="AI 未配置"))
         if self.breaker.should_skip():
-            return done(AiResult(reason="模型连续超时，已暂停"))
+            return done(AiResult(reason="模型连续超时，已暂停。30 秒后可重试，或测试连接恢复。"))
 
         # A18：system 提示词与问题本身也要计入输入预算。以前只按 ctx 裁剪，
         # 一个很长的问题仍会整条发出去，总量远超上限。超预算就拒答，
@@ -340,7 +340,15 @@ class AiPipeline:
             return done(AiResult(reason='上下文与问题合计超出输入预算'))
 
         # A16：真正外发前占额度；超限不发请求，也不消耗其它重试资源。
-        if not self.rate_gate.acquire():
+        if is_cancelled():
+            return done(self._mark_cancelled(AiResult()))
+        # 断线或换场时不要把失效遥测发给模型，更不能扣掉本分钟额度。
+        stale = freshness() if snap.connected else "游戏已断开"
+        if stale:
+            return done(AiResult(reason=stale, checks={"freshness": "expired"}))
+        if not self.breaker.acquire(self.rate_gate):
+            if self.breaker.should_skip():
+                return done(AiResult(reason="模型连续超时，30 秒后可重试，或测试连接恢复。"))
             return done(AiResult(reason="问得太频繁了：这一分钟的 AI 额度已经用完，稍后再问"))
         try:
             payload = self.client.ask(ctx, question)
@@ -351,6 +359,10 @@ class AiPipeline:
                          or "timeout" in str(exc).lower() or "超时" in str(exc))
             self.breaker.record(self.client.last_latency_ms or 0, timed_out)
             return done(AiResult(reason=f"模型调用失败：{exc}"))
+        except Exception:
+            # 外部客户端的异常也不能令试探永久占用。
+            self.breaker.record(0, True)
+            raise
 
         self.breaker.record(self.client.last_latency_ms or 0, False)
 

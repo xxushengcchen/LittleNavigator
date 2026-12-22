@@ -16,6 +16,14 @@ def _snap(t, lap, lap_last, *, pct=0.5, gap_ahead=None):
 
 
 class LateLapTimeTests(unittest.TestCase):
+    def test_close_times_wait_for_new_value(self):
+        tracker = DerivedTracker()
+        for args in [(0, 1, None), (90, 2, 90), (181, 3, 90)]:
+            tracker.update(_snap(*args))
+        self.assertIsNone(tracker.lap_records[-1]["lap_time"])
+        tracker.update(_snap(181.02, 3, 91))
+        self.assertEqual([r["lap_time"] for r in tracker.lap_records], [90, 91])
+
     def test_stale_official_time_is_backfilled_when_it_arrives(self):
         tracker = DerivedTracker()
         # 第一圈：80 秒；跨线那一帧 LapLastLapTime 仍是上一圈的 80（旧值），

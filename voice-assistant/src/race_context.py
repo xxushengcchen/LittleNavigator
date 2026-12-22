@@ -33,7 +33,7 @@ ALLOWED_FIELDS: frozenset[str] = frozenset({
     # 避免把 83.5 秒念成「八十三点五秒」。数值字段保留，不改旧行为。
     "lap_last_spoken", "lap_best_spoken", "time_remain_spoken",
     # derived（预计算值，模型只准引用这些）
-    "laps_spare", "delta_to_best", "avg3", "avg5", "trend_per_lap",
+    "laps_spare", "delta_to_best", "avg3", "avg5", "trend_per_lap", "clean_lap_count",
     "tyre_temp_delta", "position_change", "gap_ahead_change", "gap_behind_change",
     # derived 里的口语化时长（v1.5.2）
     "avg3_spoken", "avg5_spoken",
@@ -125,9 +125,7 @@ def _now_layer(s: Snapshot) -> dict:
         "speed_kph": _round(s.speed_kph, 0),
         "air_temp": _round(s.air_temp, 1), "track_temp": _round(s.track_temp, 1),
         "track_wetness": s.track_wetness,
-        "track_wetness_label": ("湿地" if s.declared_wet is True else
-                                {"dry": "干地", "damp": "微湿", "wet": "湿地"}
-                                .get(s.wetness_word())),
+        "track_wetness_label": s.wetness_label(),
         "relative_humidity": _round(s.relative_humidity, 2),
         "precip": _round(s.precip, 2), "declared_wet": s.declared_wet,
         "wind_vel": _round(s.wind_vel, 1),
@@ -172,10 +170,12 @@ def _derived_layer(s: Snapshot, laps: list[dict]) -> dict:
     if _numeric(s.lap_last) is not None and _numeric(s.lap_best) is not None:
         out["delta_to_best"] = round(s.lap_last - s.lap_best, 1)
 
-    times = [l.get("lap_time") for l in laps if _numeric(l.get("lap_time")) is not None]
+    times = [lap["lap_time"] for lap in laps
+             if not lap.get("in_pit") and (_numeric(lap.get("lap_time")) or 0) > 0]
     if times:
-        recent = times[-3:]
-        out["avg3"] = round(sum(recent) / len(recent), 1)
+        out["clean_lap_count"] = len(times)
+        if len(times) >= 3:
+            out["avg3"] = round(sum(times[-3:]) / 3, 1)
         if len(times) >= 2:
             # 每圈平均变化量：正值 = 在变慢（圈速变大）
             deltas = [times[i] - times[i - 1] for i in range(1, len(times))]

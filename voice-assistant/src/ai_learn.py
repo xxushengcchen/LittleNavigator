@@ -15,8 +15,11 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+import threading
 import uuid
 from difflib import SequenceMatcher
+from functools import wraps
+from weakref import WeakValueDictionary
 
 from .answer_checks import check_numbers
 from .phrase_match import normalize
@@ -324,6 +327,19 @@ def _format_number(value: float) -> str:
     return f"{value:.1f}"
 
 
+_store_locks = WeakValueDictionary()
+_store_locks_guard = threading.Lock()
+
+
+def _serialized(method):
+    """同一学习库的多份实例共享一把可重入锁，覆盖完整的读改写。"""
+    @wraps(method)
+    def locked(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return locked
+
+
 class LearnStore:
     """两类条目的持久化存储。
 
@@ -333,8 +349,10 @@ class LearnStore:
     """
 
     def __init__(self, root: pathlib.Path | str):
-        self.root = pathlib.Path(root)
+        self.root = pathlib.Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
+        with _store_locks_guard:
+            self._lock = _store_locks.setdefault(self.root, threading.RLock())
         self._knowledge_path = self.root / "knowledge.jsonl"
         self._templates_path = self.root / "templates.jsonl"
 
@@ -359,7 +377,12 @@ class LearnStore:
     @staticmethod
     def _write(path: pathlib.Path, rows: list[dict]) -> None:
         text = "\n".join(json.dumps(r, ensure_ascii=False) for r in rows)
-        path.write_text(text + ("\n" if text else ""), encoding="utf-8")
+        temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            temp.write_text(text + ("\n" if text else ""), encoding="utf-8")
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
 
     # ------------------------------------------------------------------ 写入
     @staticmethod
@@ -378,6 +401,7 @@ class LearnStore:
                 return row
         return None
 
+    @_serialized
     def add_knowledge(self, question: str, answer: str,
                       clip_path: str | None = None,
                       review_id: str | None = None) -> dict:
@@ -391,6 +415,7 @@ class LearnStore:
         self._write(self._knowledge_path, rows)
         return entry
 
+    @_serialized
     def add_template(self, question: str, template: dict,
                      review_id: str | None = None) -> dict:
         reason = validate_template(template)
@@ -406,6 +431,7 @@ class LearnStore:
         self._write(self._templates_path, rows)
         return entry
 
+    @_serialized
     def add_from_review(self, record: dict) -> str:
         """复盘确认正确后入库。返回 "knowledge" / "template" / "rejected"。
 
@@ -465,6 +491,7 @@ class LearnStore:
     def _live(self, path: pathlib.Path) -> list[dict]:
         return [r for r in self._read(path) if not r.get("disabled")]
 
+    @_serialized
     def match(self, question: str) -> tuple[str, dict] | None:
         """模糊匹配学习库，模板优先（模板能重算数值，比固定答案可靠）。
 
@@ -491,8 +518,9 @@ class LearnStore:
             return None
         return best[1], best[2]
 
-    def mark(self, entry_id: str, ok: bool) -> bool:
-        """标记一次复用结果。错两次自动禁用，正确则清零。
+    @_serialized
+    def mark(self, entry_id: str, ok: bool | None) -> bool:
+        """错两次自动禁用，正确则清零。None 表示没帮助，单独记录。
 
         审计 A09：``entry_id`` 既可以是入库条目自己的 id，也可以是复盘
         history 里的 ``review_id``（add_from_review 已把它记进入库条目）。
@@ -511,7 +539,9 @@ class LearnStore:
                     continue
                 hit = True
                 changed = True
-                if ok:
+                if ok is None:
+                    row["meh"] = int(row.get("meh", 0)) + 1
+                elif ok:
                     row["ok"] = int(row.get("ok", 0)) + 1
                     row["err"] = 0
                 else:
@@ -522,10 +552,12 @@ class LearnStore:
                 self._write(path, rows)
         return hit
 
+    @_serialized
     def stats(self) -> dict:
         return {"templates": self._read(self._templates_path),
                 "knowledge": self._read(self._knowledge_path)}
 
+    @_serialized
     def clear(self) -> None:
         self._write(self._templates_path, [])
         self._write(self._knowledge_path, [])
