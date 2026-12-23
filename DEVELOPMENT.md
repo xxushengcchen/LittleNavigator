@@ -15,7 +15,7 @@ py -3.12 -m venv .venv
 
 ## 2. 导入语音模型
 
-Git 仓库不含完整模型权重。先安装 [v2.0.0](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.0.0)，退出程序，再从**包含 `models` 子目录的程序安装目录**导入。下例使用默认的“仅为我安装”路径。为所有用户安装时通常改为 `"$env:ProgramFiles\LittleNavigator"`，自选目录请填实际路径。
+Git 仓库不含完整模型权重。先安装 [v2.0.1](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.0.1)，退出程序，再从**包含 `models` 子目录的程序安装目录**导入。下例使用默认的“仅为我安装”路径。为所有用户安装时通常改为 `"$env:ProgramFiles\LittleNavigator"`，自选目录请填实际路径。
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/import_runtime_assets.py --from "$env:LOCALAPPDATA\Programs\LittleNavigator"
@@ -119,7 +119,7 @@ npm run docs:check
 .\.venv\Scripts\python.exe voice-assistant/packaging/build_dist.py
 ```
 
-**完整安装包**另需 Inno Setup 6 和微软官方 WebView2 安装组件。构建脚本会自行生成 `build/dist-v版本号/`，无需先构建便携目录。以下示例沿用 [v2.0.0 发布包](docs/releases/v2.0.0.md)使用的离线运行时。根据本机情况修改路径。
+**完整安装包**另需 Inno Setup 6 和微软官方 WebView2 安装组件。构建脚本会自行生成 `build/dist-v版本号/`，无需先构建便携目录。以下示例沿用 [v2.0.1 发布包](docs/releases/v2.0.1.md)使用的离线运行时。根据本机情况修改路径。
 
 ```powershell
 .\.venv\Scripts\python.exe voice-assistant/packaging/build_installer.py --compiler "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" --webview-installer "C:\Downloads\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"

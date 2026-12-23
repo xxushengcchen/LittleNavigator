@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.0.0"><strong>下载 Windows 版 v2.0.0</strong></a>
+  <a href="https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.0.1"><strong>下载 Windows 版 v2.0.1</strong></a>
   · <a href="docs/guide/user-guide.md"><strong>从零开始看图设置</strong></a>
   · <a href="docs/guide/user-guide.md#12-按症状排错">遇到问题</a>
   · <a href="docs/README.md">全部文档</a>
@@ -21,13 +21,15 @@
 
 ![v2.0.0 比赛控制台，AI 工程师关闭时本地回答剩余油量，右边显示下次进站的轮位勾选。图中为模拟数据](website/assets/guide/dashboard.png)
 
+**[v2.0.1 修复了窗口拖动问题](docs/guide/v2.0.1-window.md)。** 按住左上角的「小小领航员」或顶部标题栏中搜索框两侧的空白处，移动鼠标即可**拖动窗口**。搜索框、主题、关于、最小化和关闭按钮都能照常点击。上图沿用 v2.0.0 的控制台截图。
+
 ## 第一次用，先听到声音
 
-1. 在 [v2.0.0 发布页](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.0.0) 展开 **Assets**，下载 [Windows 安装程序](https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.0.0/LittleNavigator-2.0.0-Setup-x64.exe)（约 620 MiB）和 [SHA256SUMS.txt](https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.0.0/SHA256SUMS.txt)。`Source code` 是给开发者用的源码。
+1. 在 [v2.0.1 发布页](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.0.1) 展开 **Assets**，下载 [Windows 安装程序](https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.0.1/LittleNavigator-2.0.1-Setup-x64.exe)（约 620 MiB）和 [SHA256SUMS.txt](https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.0.1/SHA256SUMS.txt)。`Source code` 是给开发者用的源码。
 2. 在下载文件夹的地址栏输入 `powershell`，回车。运行下方两行。此版安装包未签名，请核对来源，确认两行校验值的 64 个十六进制字符完全一致后再双击安装。详见[图文指南第一节](docs/guide/user-guide.md#01-下载和校验)。
 
    ```powershell
-   (Get-FileHash -LiteralPath '.\LittleNavigator-2.0.0-Setup-x64.exe' -Algorithm SHA256).Hash
+   (Get-FileHash -LiteralPath '.\LittleNavigator-2.0.1-Setup-x64.exe' -Algorithm SHA256).Hash
    Get-Content -LiteralPath '.\SHA256SUMS.txt'
    ```
 
@@ -38,12 +40,12 @@
 
 ## 两款本地播报音色
 
-| 音色 | 听感 | v2.0.0 安装包中显示 |
+| 音色 | 听感 | v2.0.0 旧名及配置 ID |
 | --- | --- | --- |
 | **Estara** | 清亮利落 | `naidou` |
 | **Vesperis** | 柔和舒缓 | `naiwa` |
 
-两款都能在本机播报中文，无需密钥。初次安装默认使用 Estara。当前源码使用英文名，已发布的 v2.0.0 安装包仍显示原名，已有设置会保留。[对比试听与切换方法](docs/guide/user-guide.md#03-先让耳机出声) · [查看新版音色选择框](website/assets/guide/voices.png)
+两款都能在本机播报中文，无需密钥。初次安装默认使用 Estara。从 v2.0.1 起，安装版仅显示英文音色名。升级后保留原有选择。[对比试听与切换方法](docs/guide/user-guide.md#03-先让耳机出声) · [查看新版音色选择框](website/assets/guide/voices.png)
 
 ## 选择你想用的功能
 
@@ -73,7 +75,7 @@
 
 ## 更新、隐私与反馈
 
-- **更新** 从 v1.9.5 起，在左下角版本号旁或右上角「关于」中点击 **检查更新** 才会查询 GitHub。新版需手动下载、校验和安装。[本版改动](docs/releases/v2.0.0.md) · [历次更新](RELEASE_NOTES.md)
+- **更新** 从 v1.9.5 起，在左下角版本号旁或右上角「关于」中点击 **检查更新** 才会查询 GitHub。新版需手动下载、校验和安装。[本版改动](docs/releases/v2.0.1.md) · [历次更新](RELEASE_NOTES.md)
 - **隐私** 本地 SenseVoice 识别和 ZipVoice 播报在电脑上运行。使用云端问答或云端语音时，相应服务会收到必要文本或比赛数据。模拟模式仍可能调用云服务。界面填写的密钥在完全退出后失效，隐藏到托盘时仍在运行。
 - **反馈** 安装版数据默认位于 `%LOCALAPPDATA%\LittleNavigator`。遇到问题先[按症状排查](docs/guide/user-guide.md#12-按症状排错)，再用脱敏信息[提交 Issue](https://github.com/xxushengcchen/LittleNavigator/issues)。请勿公开密钥或整包日志。漏洞请按[安全策略](SECURITY.md)私下报告。
 

@@ -71,6 +71,11 @@ img{max-width:100%}
 .ira-brand strong { display: block; font-size: 14px; font-weight: 750; }
 .ira-brand small { display: block; color: var(--faint); font: 11px var(--mono); }
 .ira-session { display: none; }
+/* pywebview also checks ancestors. Keep the drag surface separate from controls. */
+.desktop-shell .ira-top { position: relative; isolation: isolate; }
+.ira-titlebar-drag { display: none; }
+.desktop-shell .ira-titlebar-drag { display: block; position: absolute; inset: 0; z-index: 1; }
+.desktop-shell .ira-top :is(button, select) { position: relative; z-index: 2; }
 .ira-top-tools { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
 .ira-top-tools .ira-select { width: auto; min-height: 36px; }
 .ira-btn.command-trigger { justify-content: flex-start; background: var(--raised); color: var(--muted); }

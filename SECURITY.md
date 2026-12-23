@@ -21,10 +21,10 @@
 
 ## 安装前核对文件
 
-v2.0.0 的安装程序未做代码签名，Windows 可能显示“未知发布者”。从[官方发布页](https://github.com/xxushengcchen/LittleNavigator/releases/latest)下载同一版本的安装文件与 `SHA256SUMS.txt`。在下载目录打开 PowerShell，以 v2.0.0 为例运行以下命令。其他版本请替换文件名。
+v2.0.1 的安装程序未做代码签名，Windows 可能显示“未知发布者”。从[官方发布页](https://github.com/xxushengcchen/LittleNavigator/releases/latest)下载同一版本的安装文件与 `SHA256SUMS.txt`。在下载目录打开 PowerShell，以 v2.0.1 为例运行以下命令。其他版本请替换文件名。
 
 ```powershell
-(Get-FileHash -LiteralPath .\LittleNavigator-2.0.0-Setup-x64.exe -Algorithm SHA256).Hash
+(Get-FileHash -LiteralPath .\LittleNavigator-2.0.1-Setup-x64.exe -Algorithm SHA256).Hash
 Get-Content -LiteralPath .\SHA256SUMS.txt
 ```
 

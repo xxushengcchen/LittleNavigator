@@ -48,12 +48,12 @@
     </details>
     <article aria-labelledby="intro">
       <div class="reader-tools">
-        <span class="mono">Windows x64 · v2.0.0</span>
+        <span class="mono">Windows x64 · v2.0.1</span>
         <button id="print-guide" type="button" hidden>打印 / 存为 PDF</button>
       </div>
       <h1 id="intro">小小领航员使用指南</h1>
-<p>从第一次安装到在 iRacing 里听见中文回答。适用于 Windows x64 安装版 v2.0.0。第一次用，先戴上耳机，暂时别进比赛。</p>
-<p><strong>先选一条路线。</strong> 不确定选哪条，就从「只试声音」开始。除<a href="#03-先让耳机出声">音色选择</a>展示当前源码中的英文名外，插图均使用 v2.0.0 安装包的界面。设备、遥测和问答记录为模拟示例。</p>
+<p>从第一次安装到在 iRacing 里听见中文回答。适用于 Windows x64 安装版 v2.0.1。第一次用，先戴上耳机，暂时别进比赛。</p>
+<p><strong>先选一条路线。</strong> 不确定选哪条，就从「只试声音」开始。部分插图沿用 v2.0.0，图中版本号可能与安装版不同。<a href="#03-先让耳机出声">音色选择</a>截图已显示新版英文名。设备、遥测和问答记录为模拟示例。</p>
 <table>
 <thead>
 <tr>
@@ -97,7 +97,7 @@
 <li>准备能正常播放的耳机。想用语音再接麦克风，没有麦克风也能用「文字试问」。安装版已经带有本地识别、两套中文播报模型和 WebView2 运行时安装程序，无需安装 Python、下载源码或单独找模型。</li>
 </ol>
 <h3 id="只下载这两个文件">只下载这两个文件</h3>
-<p>打开 <a href="https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.0.0">v2.0.0 发布页</a>，往下找到 <strong>Assets</strong>，如果折叠就展开。把下面两项存到同一个文件夹。也可以直接点击表中的文件名。</p>
+<p>打开 <a href="https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.0.1">v2.0.1 发布页</a>，往下找到 <strong>Assets</strong>，如果折叠就展开。把下面两项存到同一个文件夹。也可以直接点击表中的文件名。</p>
 <table>
 <thead>
 <tr>
@@ -106,11 +106,11 @@
 </tr>
 </thead>
 <tbody><tr>
-<td><a href="https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.0.0/LittleNavigator-2.0.0-Setup-x64.exe">LittleNavigator-2.0.0-Setup-x64.exe</a></td>
+<td><a href="https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.0.1/LittleNavigator-2.0.1-Setup-x64.exe">LittleNavigator-2.0.1-Setup-x64.exe</a></td>
 <td>Windows 安装程序，约 620 MiB。等浏览器显示下载完成</td>
 </tr>
 <tr>
-<td><a href="https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.0.0/SHA256SUMS.txt">SHA256SUMS.txt</a></td>
+<td><a href="https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.0.1/SHA256SUMS.txt">SHA256SUMS.txt</a></td>
 <td>这版的校验清单。如果浏览器直接显示文字，按 <code>Ctrl + S</code> 保存</td>
 </tr>
 </tbody></table>
@@ -121,11 +121,11 @@
 <li>在弹出的资源管理器按 <code>Alt + D</code>，输入 <code>powershell</code> 并回车。这样打开的命令行已经在下载目录里。</li>
 <li>把下面两行粘进去，按回车。第一行计算安装包的 SHA-256 校验值，第二行读出官方清单。</li>
 </ol>
-<pre><code class="language-powershell">(Get-FileHash -LiteralPath &#39;.\LittleNavigator-2.0.0-Setup-x64.exe&#39; -Algorithm SHA256).Hash
+<pre><code class="language-powershell">(Get-FileHash -LiteralPath &#39;.\LittleNavigator-2.0.1-Setup-x64.exe&#39; -Algorithm SHA256).Hash
 Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 </code></pre>
-<p><strong>看到什么才可以继续？</strong> 第一行的 64 个字符与清单中该文件名前面的 64 个字符完全一致，大小写可以不同。本次 v2.0.0 安装包的 SHA-256 如下。</p>
-<pre><code class="language-text">bf22385138bbe35b726038c654b4d0ab867e3a5e2de9a2179779577df2a4c965
+<p><strong>看到什么才可以继续？</strong> 第一行的 64 个字符与清单中该文件名前面的 64 个字符完全一致，大小写可以不同。本次 v2.0.1 安装包的 SHA-256 如下。</p>
+<pre><code class="language-text">fcd86f1e69472d4fba914d1881e9a11ab9d3b0ac5aa9253e3ed5a8844657c0e4
 </code></pre>
 <ul>
 <li>找不到文件？检查两项是否都下载完成，是否有 <code>(1)</code>、重复的 <code>.txt</code> 或不同版本号。让命令中的文件名与实际文件一致。</li>
@@ -134,7 +134,7 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 </ul>
 <h2 id="02-安装和首次启动"><span><span class="mono">02</span> 安装和首次启动</span></h2>
 <ol>
-<li>双击校验通过的 <code>LittleNavigator-2.0.0-Setup-x64.exe</code>。如果出现安装模式选项，个人电脑只给自己使用时选「为我安装」。给这台电脑所有账户安装需要管理员权限。</li>
+<li>双击校验通过的 <code>LittleNavigator-2.0.1-Setup-x64.exe</code>。如果出现安装模式选项，个人电脑只给自己使用时选「为我安装」。给这台电脑所有账户安装需要管理员权限。</li>
 <li>选择安装语言，阅读许可和安装说明。第一次安装可沿用默认位置。升级时请先看<a href="#13-退出更新和卸载">如何保留原设置</a>。</li>
 <li>想在桌面看到图标就勾选 <strong>创建桌面快捷方式</strong>。点 <strong>安装</strong>，等待文件复制和 WebView2 安装完成。WebView2 负责显示软件窗口。</li>
 <li>默认启动会尝试开启按键监听，先在本机试录约 0.3 秒检查输入设备。接受这一点就勾选 <strong>启动小小领航员</strong> 并完成安装。以后按 Windows 键搜索「小小领航员」即可启动。</li>
@@ -144,7 +144,8 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 </code></pre>
 <p>进软件后到 <strong>语音输入 → 下次启动时</strong> 选 <strong>手动开启监听</strong>。这项影响下次启动。要立刻停下当前监听，另点 <strong>停止监听</strong>。只做文字操作可以跳过第 04 节。</p>
 <h3 id="第一次看到比赛控制台">第一次看到比赛控制台</h3>
-<p>先看左下角的版本号，再看顶部的游戏连接、麦克风、AI 工程师和语音合成。此时没开 iRacing，游戏未连接、遥测显示 <code>—</code> 都正常。全新安装默认关闭 AI、语音改车和游戏内悬浮窗。升级用户可能保留旧选择。</p>
+<p>先确认左下角的版本号为 <strong>v2.0.1</strong>，再看顶部的游戏连接、麦克风、AI 工程师和语音合成。此时没开 iRacing，游戏未连接、遥测显示 <code>—</code> 都正常。全新安装默认关闭 AI、语音改车和游戏内悬浮窗。升级用户可能保留旧选择。</p>
+<p>按住左上角的「小小领航员」或顶部标题栏中搜索框两侧的空白处，移动鼠标即可<strong>拖动窗口</strong>。搜索框、主题、关于、最小化和关闭按钮都能照常点击。</p>
 <p>下图关闭了 AI 工程师和麦克风监听。通过「文字试问」查油量后，最近一次回应显示 <strong>本地燃油问答</strong>，回答的 18.4 升与下方比赛快照一致。实际读数以你自己的比赛为准。</p>
 <figure><a class="screenshot" href="assets/guide/dashboard.png" aria-label="放大查看，比赛控制台示例，模拟遥测、最近回答和下次进站轮位"><img src="assets/guide/dashboard.png" alt="比赛控制台示例，模拟遥测、最近回答和下次进站轮位" width="1440" height="900"></a><figcaption>比赛控制台示例，模拟遥测、最近回答和下次进站轮位</figcaption></figure>
 <table>
@@ -169,12 +170,12 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 </tbody></table>
 <p>找不到页面时，在软件窗口按 <code>Ctrl + K</code>，输入页面名，例如「语音播报」，用方向键选择、回车打开，<code>Esc</code> 收起。窗口窄时可以先展开左侧导航。顶栏可选日间、夜间或跟随系统。</p>
 <h2 id="03-先让耳机出声"><span><span class="mono">03</span> 先让耳机出声</span></h2>
-<p>试听不需要游戏、麦克风或模型服务账号。两款本地音色都能播报中文。当前源码使用英文名，<strong>已发布的 v2.0.0 安装包仍显示原名</strong>，按下表选择即可。</p>
+<p>试听不需要游戏、麦克风或模型服务账号。两款本地音色都能播报中文。从 v2.0.1 起，安装版仅显示英文音色名。升级时会沿用原有的音色 ID 和选择。</p>
 <table>
 <thead>
 <tr>
 <th scope="col">音色</th>
-<th scope="col">v2.0.0 下拉框</th>
+<th scope="col">v2.0.0 旧名及配置 ID</th>
 <th scope="col">参考音设置</th>
 </tr>
 </thead>
@@ -196,7 +197,7 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 <li>滚到页面底部的 <strong>快速试听</strong>，点 <strong>黄旗警告</strong>，再点 <strong>合成并试听</strong>。等它显示「已播放」和耗时，确认声音确实来自耳机。</li>
 <li>保持同一句话和音量，切到 <strong>Vesperis</strong> 再试听一次。选好喜欢的声音后点 <strong>保存语音合成设置</strong>，核对页面上方「已就绪」旁的音色名。</li>
 </ol>
-<figure><a class="screenshot" href="assets/guide/tts.png" aria-label="放大查看，当前源码的语音播报页，上方显示 Estara，下拉框中选了 Vesperis，底部是「快速试听」"><img src="assets/guide/tts.png" alt="当前源码的语音播报页，上方显示 Estara，下拉框中选了 Vesperis，底部是「快速试听」" width="1179" height="1456"></a><figcaption>当前源码的语音播报页，上方显示 Estara，下拉框中选了 Vesperis，底部是「快速试听」</figcaption></figure>
+<figure><a class="screenshot" href="assets/guide/tts.png" aria-label="放大查看，语音播报页，上方显示 Estara，下拉框中选了 Vesperis，底部是「快速试听」"><img src="assets/guide/tts.png" alt="语音播报页，上方显示 Estara，下拉框中选了 Vesperis，底部是「快速试听」" width="1179" height="1456"></a><figcaption>语音播报页，上方显示 Estara，下拉框中选了 Vesperis，底部是「快速试听」</figcaption></figure>
 <p><strong>为什么两处名字不同？</strong> 上方显示当前生效的音色，下拉框是待试听的选择。图中比赛仍用 Estara，保存后才会切换到 Vesperis。原有设置无需重选，也不用改模型目录。</p>
 <p>显示已播放却听不到时，先让 Windows 用同一耳机播放测试音，再检查系统音量合成器里有没有单独静音。耳机刚拔插过，先改回「系统默认」再选一次。若显示模型未就绪，见<a href="#12-按症状排错">声音排错</a>。</p>
 <p><strong>车队无线电音效（Team Radio）</strong> 只改变音色。喜欢清晰原声就关掉。想让软件少主动说话，去看<a href="#主动赛事无线电">主动赛事无线电</a>。想只看文字，可以选择 <strong>关闭播报</strong> 并保存。</p>
@@ -433,7 +434,7 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 <h3 id="反馈问题时给哪些信息">反馈问题时给哪些信息</h3>
 <p>点 <strong>问答记录 → 导出日志</strong>。看到「日志已导出」后，按提示打开目录。默认安装版可按 <code>Win + R</code> 输入 <code>%LOCALAPPDATA%\LittleNavigator\日志导出</code>，找最新的 <code>LittleNavigator-logs-*.zip</code>。导出只在电脑上生成文件。</p>
 <p>压缩包可能含提问、回答、系统环境、设备名和本机路径。<strong>不要直接公开整包日志或配置文件。</strong> 先查看内容，遮住姓名、路径、密钥、私人服务地址和其他个人信息，保留必要片段。普通问题可按下面的示例写到 <a href="https://github.com/xxushengcchen/LittleNavigator/issues">GitHub Issues</a>。安全漏洞请按<a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/SECURITY.md">安全策略</a>私下报告。</p>
-<pre><code class="language-text">版本和系统  小小领航员 v2.0.0，Windows 11 x64，安装版
+<pre><code class="language-text">版本和系统  小小领航员 v2.0.1，Windows 11 x64，安装版
 使用环境    真实练习赛，停车，USB 耳机，本地 Estara，语音改车关闭
 出现时间    当地时间 19 点 32 分左右
 复现步骤    语音播报 → 黄旗警告 → 合成并试听
@@ -642,10 +643,13 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 </tr>
 </tbody></table>
 <p>安装版设置了 <code>LITTLE_NAVIGATOR_DATA_DIR</code> 时，使用指定的绝对目录。旧便携版默认把个人数据放在程序所在目录。实际路径也可能受自定义配置影响。</p>
-<p><a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/README.md">文档目录</a> · <a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/releases/v2.0.0.md">版本说明</a> · <a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/INSTALLER-EULA.md">安装包许可</a> · <a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/LICENSE-CHANGE.md">当前源码与历史版本的许可区别</a></p>
+<p><a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/README.md">文档目录</a> · <a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/releases/v2.0.1.md">版本说明</a> · <a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/INSTALLER-EULA.md">安装包许可</a> · <a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/LICENSE-CHANGE.md">当前源码与历史版本的许可区别</a></p>
 <p>小小领航员是独立项目，与 iRacing 官方无关。涉及发车、进站和比赛策略时，以游戏提示和实际读数为准。</p>
       <section aria-labelledby="versions">
         <h2 id="versions">版本记录</h2>
+        <h3 class="mono" id="v2-0-1">v2.0.1</h3>
+        <p>修复 Windows 窗口只能从左上角拖动的问题。现在也可以按住顶部搜索框两侧的空白处移动窗口。搜索框、主题、关于和窗口控制按钮仍可正常点击。</p>
+        <p>安装版的两款本地音色改用英文名 Estara 和 Vesperis。升级后保留原有音色选择。</p>
         <h3 class="mono" id="v2-0-0">v2.0.0</h3>
         <p>常用比赛问答可离线使用。试试「我还剩多少升油」或「还有多少时间，剩几圈」。进入「文字试问」可以先看本地匹配分和处理方式，预检不会播报或执行进站操作。</p>
         <p>普通问答的本地匹配分低于 55 分时，问题会转交给已启用且可用的 AI 工程师。没有配置 AI 时，软件会提示换个说法。已匹配但缺少遥测数据时，会直接说明缺少哪项读数。</p>

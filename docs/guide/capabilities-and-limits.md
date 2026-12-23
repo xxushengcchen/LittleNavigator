@@ -1,6 +1,6 @@
 # 小小领航员能做什么
 
-适用版本 **Windows v2.0.0** · [从零开始使用](user-guide.md) · [接通 AI 和语音](api-setup.md) · [项目首页](../../README.md)
+适用版本 **Windows v2.0.1** · [从零开始使用](user-guide.md) · [接通 AI 和语音](api-setup.md) · [项目首页](../../README.md)
 
 第一次上车，可以把小小领航员当成三个独立的工具来试。**看比赛数据**需要游戏提供读数，**问油量、圈速、邻车等常用问题**可以在本地完成，**改下次进站服务**需要单独授权。需要额外分析时，再开启并配置 AI 工程师。
 
@@ -103,6 +103,6 @@
 
 当前版本只支持有限的短追问，未提供连续自由对话、逐弯失误归因或可选的脏话版播报。更多播报变体等想法可在 [Issues](https://github.com/xxushengcchen/LittleNavigator/issues) 讨论。
 
-[查阅 v2.0.0 变更](../releases/v2.0.0.md) · [v1.7.0 历史说明](../releases/v1.7.0.md) · [真机修复记录](../live-race-fixes.md) · [贡献指南](../../CONTRIBUTING.md)
+[查阅 v2.0.1 变更](../releases/v2.0.1.md) · [v1.7.0 历史说明](../releases/v1.7.0.md) · [真机修复记录](../live-race-fixes.md) · [贡献指南](../../CONTRIBUTING.md)
 
 模拟数据能帮助熟悉界面和预检流程。模拟截图或自动化测试不能证明每款车型、方向盘、麦克风、外部模型和语音服务都已在真实比赛中通过验收。上赛道前，请用自己的设备和练习赛完成一次[使用指南](user-guide.md)里的检查。

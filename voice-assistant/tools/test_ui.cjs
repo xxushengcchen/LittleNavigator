@@ -214,6 +214,42 @@ function merge(a, b) {
     }
   }
 
+  await check("Desktop title bar drags across all gaps and leaves controls clickable", async () => {
+    state = { ...fixture, desktop: true };
+    await page.reload();
+    await page.locator(".desktop-shell #window-close").waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    for (const [width, height] of [[1180, 820], [900, 650], [1440, 900]]) {
+      await page.setViewportSize({ width, height });
+      const failure = await page.locator(".ira-top").evaluate(bar => {
+        const drag = ".pywebview-drag-region";
+        for (const id of ["ira-command-open", "ira-theme", "ira-about-open", "window-minimize", "window-close"]) {
+          const control = bar.querySelector("#" + id);
+          if (!control || control.closest(drag)) return id + " is missing or inside a drag region";
+          const r = control.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          if (!control.contains(hit)) return id + " is obscured";
+        }
+        // Check the entire title bar interior, including padding and gaps between controls.
+        const { left, top } = bar.getBoundingClientRect();
+        const right = left + bar.clientWidth, bottom = top + bar.clientHeight;
+        for (let y = top; y < bottom; y++) {
+          for (let x = left; x < right; x++) {
+            const hit = document.elementFromPoint(x, y);
+            const draggable = hit?.closest(drag);
+            if (hit?.closest("button, select")) {
+              if (draggable) return `Control starts a drag at (${x}, ${y})`;
+            } else if (!draggable) {
+              return `Missing drag region at (${x}, ${y}): ${hit?.id || hit?.className || hit?.tagName}`;
+            }
+          }
+        }
+        return null;
+      });
+      assert.equal(failure, null, `${width}×${height}: ${failure}`);
+    }
+  });
+
   assert.deepEqual(errors, []);
   await browser.close();
   console.log(JSON.stringify({ passed: true, tests: cases.length, screenshots: shotMap.map(x => x[1]) }));

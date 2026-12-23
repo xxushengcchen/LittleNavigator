@@ -13,7 +13,7 @@ python -m http.server 8792 --bind 127.0.0.1 --directory website
 ## 更新使用指南
 
 1. 编辑 [docs/guide/user-guide.md](../docs/guide/user-guide.md)。正文、图片说明、步骤和排错信息统一从这里维护。一级标题用作页面标题，二级标题按「01 下载和校验」的格式进入目录。章节标题应当唯一，修改标题时同步检查其他文档中的锚点。
-2. 插图使用客户端原始 PNG，放到 [assets/guide](assets/guide)，正文使用相对路径。控制台、离线问答等截图使用 v2.0.0 安装包内的界面和模拟数据。语音播报页使用显示 Estara 和 Vesperis 的当前源码，指南列出了与安装包原名的对应关系。截图不得含密钥、真实日志或个人信息。
+2. 插图使用客户端原始 PNG，放到 [assets/guide](assets/guide)，正文使用相对路径。控制台、离线问答等截图使用 v2.0.0 安装包内的界面和模拟数据。v2.0.1 指南沿用这些截图，并说明图中版本号。语音播报页的截图已显示 Estara 和 Vesperis，与 v2.0.1 安装版一致。截图不得含密钥、真实日志或个人信息。
 3. 页头、版本记录和页脚在 [guide-template.html](../scripts/guide-template.html)。[生成脚本](../scripts/build_guide.mjs) 使用开发依赖 Marked 转换仓库内的 Markdown。只构建已审阅的内容。保留 `#start`、`#on-track`、`#overlay`、`#versions` 与各版历史链接。
 4. 安装 Node.js 22 或更新版本，在仓库根目录运行下列命令。将修改后的原文、图片与生成的 `website/guide.html` 一起提交。直接修改生成页会在下次构建时丢失。
 

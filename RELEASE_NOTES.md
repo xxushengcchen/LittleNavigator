@@ -2,6 +2,12 @@
 
 [完整使用指南](docs/guide/user-guide.md) · [文档目录](docs/README.md) · [下载最新正式版](https://github.com/xxushengcchen/LittleNavigator/releases/latest) · [历次许可变更](LICENSE-CHANGE.md)
 
+## 🪟 小小领航员 v2.0.1
+
+修复 Windows 主窗口只能从左上角拖动的问题。按住标题栏空白处即可移动窗口。本地音色在安装版中显示为 Estara 和 Vesperis，升级后沿用原来的选择。
+
+[完整说明](docs/releases/v2.0.1.md) · [窗口移动指南](docs/guide/v2.0.1-window.md) · [下载安装](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.0.1)
+
 ## 🏁 小小领航员 v2.0.0
 
 常用比赛问答支持离线作答。新增双项查询、短追问和本地匹配分预检，低分问题可交给已配置的大模型。更新了图文指南和安装说明。
