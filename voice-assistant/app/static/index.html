@@ -120,7 +120,7 @@
                   <div class="ira-metarow" data-answer-meta hidden></div>
                   <div class="ira-metarow" data-setup-actions>
                     <button type="button" class="text-button" data-go="asr" hidden>检查语音输入 ↗</button>
-                    <button type="button" class="text-button" data-go="ai" hidden>配置 AI 工程师 ↗</button>
+                    <button type="button" class="text-button" data-go="ai" hidden>配置 AI 工程师（可选） ↗</button>
                     <button type="button" class="text-button" data-go="tts" hidden>试听离线语音 ↗</button>
                   </div>
                 </div>
@@ -218,7 +218,7 @@
           <div class="ira-vhead">
             <div>
               <h1 id="heading-stats">诊断统计</h1>
-              <p class="view-description">查看 AI 响应耗时分布、路径占比与未成功提问。</p>
+              <p class="view-description">查看响应耗时分布、处理路径占比与未成功提问。</p>
             </div>
             <button class="ira-btn" type="button" id="stats-refresh">刷新统计</button>
           </div>
@@ -297,7 +297,7 @@
           <div class="ira-vhead">
             <div>
               <h1 id="heading-debug">文字试问</h1>
-              <p class="view-description">先预检路由与通道状态，再决定是否发送给 AI 或执行进站指令。</p>
+              <p class="view-description">本地可查排名、天气、车况、燃油、圈速和前后车。点选示例只做预检，不会播报或更改进站设置。</p>
             </div>
           </div>
           <div class="ira-debug">
@@ -305,19 +305,42 @@
               <h2>输入一句话</h2>
               <form id="ira-qform" class="ira-qrow">
                 <label for="ira-q">提问内容</label>
-                <textarea class="ira-input" id="ira-q" name="question" rows="2" autocomplete="off" maxlength="512" required>油还够跑完吗</textarea>
+                <textarea class="ira-input" id="ira-q" name="question" rows="2" autocomplete="off" maxlength="512" required>还剩多少油</textarea>
               </form>
               <div class="ira-examples">
-                <button class="ira-chipbtn" type="button" data-q="油还够跑完吗">油还够跑完吗</button>
-                <button class="ira-chipbtn" type="button" data-q="分析我最近的比赛节奏">分析我最近的比赛节奏</button>
-                <button class="ira-chipbtn" type="button" data-q="帮我取消换胎">帮我取消换胎</button>
-                <button class="ira-chipbtn" type="button" data-q="为什么给我黑旗">为什么给我黑旗</button>
+                <button class="ira-chipbtn" type="button" data-q="还剩多少油">还剩多少油</button>
+                <button class="ira-chipbtn" type="button" data-q="这箱油还能跑几圈">这箱油还能跑几圈</button>
+                <button class="ira-chipbtn" type="button" data-q="我上一圈多少">我上一圈多少</button>
+                <button class="ira-chipbtn" type="button" data-q="上一圈比最佳慢多少">上一圈比最佳慢多少</button>
+                <button class="ira-chipbtn" type="button" data-q="前车离我多远">前车离我多远</button>
+                <button class="ira-chipbtn" type="button" data-q="后车在追近吗">后车在追近吗</button>
+                <button class="ira-chipbtn" type="button" data-q="前车比我快多少">前车比我快多少</button>
+                <button class="ira-chipbtn" type="button" data-q="我比前车快多少">我比前车快多少</button>
+                <button class="ira-chipbtn" type="button" data-q="我现在排第几">我现在排第几</button>
+                <button class="ira-chipbtn" type="button" data-q="比赛还有多久">比赛还有多久</button>
+                <details class="ira-meta">
+                  <summary>更多本地问法、AI 分析和进站示例</summary>
+                  <div class="ira-examples">
+                    <button class="ira-chipbtn" type="button" data-q="前后车各差几秒">前后车各差几秒</button>
+                    <button class="ira-chipbtn" type="button" data-q="气温和地温多少">气温和地温多少</button>
+                    <button class="ira-chipbtn" type="button" data-q="水温和油温多少">水温和油温多少</button>
+                    <button class="ira-chipbtn" type="button" data-q="进站限速多少">进站限速多少</button>
+                    <button class="ira-chipbtn" type="button" data-q="还剩几次快修">还剩几次快修</button>
+                    <button class="ira-chipbtn" type="button" data-q="最近五圈稳定吗">最近五圈稳定吗</button>
+                    <button class="ira-chipbtn" type="button" data-q="每圈油耗多少">每圈油耗多少</button>
+                    <button class="ira-chipbtn" type="button" data-q="油够完赛吗">油够完赛吗</button>
+                    <button class="ira-chipbtn" type="button" data-q="需要省油吗">需要省油吗</button>
+                    <button class="ira-chipbtn" type="button" data-q="分析我最近的比赛节奏">分析我最近的比赛节奏</button>
+                    <button class="ira-chipbtn" type="button" data-q="帮我取消换胎">帮我取消换胎</button>
+                    <button class="ira-chipbtn" type="button" data-q="为什么给我黑旗">为什么给我黑旗</button>
+                  </div>
+                </details>
               </div>
               <div class="ira-funnel">
                 <div class="ira-frow">
-                  <span class="ira-fname">指令与红线预检</span>
+                  <span class="ira-fname">问答与指令预检</span>
                   <span class="ira-fstate" data-dbg-l1-state data-state="skip">等待预检</span>
-                  <span class="ira-fdetail" data-dbg-l1-detail>输入后显示路由去向（AI 工程师 / 进站控制 / 安全边界）</span>
+                  <span class="ira-fdetail" data-dbg-l1-detail>预检后显示本地回答、AI 问答、进站控制或拦截原因</span>
                 </div>
                 <div class="ira-frow">
                   <span class="ira-fname">AI 工程师状态</span>
@@ -346,7 +369,7 @@
             </section>
             <section class="ira-card">
               <h2>当前遥测快照</h2>
-              <div data-dbg-tele><p class="ira-meta">预检后显示本次携带给 AI 的核心遥测。</p></div>
+              <div data-dbg-tele><p class="ira-meta">预检后显示油量、圈速和前后车差距等比赛数据。</p></div>
             </section>
           </div>
         </section>

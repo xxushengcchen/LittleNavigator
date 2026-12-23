@@ -9,13 +9,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/xxushengcchen/LittleNavigator/releases/tag/v1.9.5"><strong>下载 Windows 版 v1.9.5</strong></a>
+  <a href="https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.0.0"><strong>下载 Windows 版 v2.0.0</strong></a>
   · <a href="docs/guide/user-guide.md"><strong>从零开始看图设置</strong></a>
   · <a href="docs/guide/user-guide.md#12-按症状排错">遇到问题</a>
   · <a href="docs/README.md">全部文档</a>
 </p>
 
-小小领航员读取 iRacing 的实时比赛数据，帮你在驾驶时查油量、问圈速、听车距变化，也能按明确口令调整下一次进站服务。中文识别和两套播报声音都随安装包提供。**问比赛数据需要接入 AI 工程师，语音改车需要单独开启。**
+小小领航员读取 iRacing 的实时比赛数据，帮你在驾驶时查油量、问圈速、听车距变化，也能按明确口令调整下一次进站服务。中文识别和两套播报声音都随安装包提供。**油量、圈速、前后车等常用问答可以离线使用，无需 API Key。** AI 工程师可按需接入，语音改车需要单独开启。
 
 适用于 **Windows 10 2004 及以上或 Windows 11 x64**。安装版无需 Python。已有旧版可直接看[升级与备份](docs/guide/user-guide.md#13-退出更新和卸载)。
 
@@ -23,11 +23,11 @@
 
 ## 第一次用，先听到声音
 
-1. 在 [v1.9.5 发布页](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v1.9.5) 展开 **Assets**，下载 [Windows 安装程序](https://github.com/xxushengcchen/LittleNavigator/releases/download/v1.9.5/LittleNavigator-1.9.5-Setup-x64.exe)（约 620 MiB）和 [SHA256SUMS.txt](https://github.com/xxushengcchen/LittleNavigator/releases/download/v1.9.5/SHA256SUMS.txt)。`Source code` 是给开发者用的源码。
+1. 在 [v2.0.0 发布页](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.0.0) 展开 **Assets**，下载 [Windows 安装程序](https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.0.0/LittleNavigator-2.0.0-Setup-x64.exe)（约 620 MiB）和 [SHA256SUMS.txt](https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.0.0/SHA256SUMS.txt)。`Source code` 是给开发者用的源码。
 2. 在下载文件夹的地址栏输入 `powershell`，回车。运行下方两行。此版安装包未签名，请核对来源，确认两行校验值的 64 个十六进制字符完全一致后再双击安装。详见[图文指南第一节](docs/guide/user-guide.md#01-下载和校验)。
 
    ```powershell
-   (Get-FileHash -LiteralPath '.\LittleNavigator-1.9.5-Setup-x64.exe' -Algorithm SHA256).Hash
+   (Get-FileHash -LiteralPath '.\LittleNavigator-2.0.0-Setup-x64.exe' -Algorithm SHA256).Hash
    Get-Content -LiteralPath '.\SHA256SUMS.txt'
    ```
 
@@ -42,7 +42,8 @@
 | --- | --- | --- |
 | 暂时不开游戏，熟悉界面 | 本地安装版 | [使用模拟遥测](docs/guide/user-guide.md#14-进阶启动和数据位置) |
 | 看油量、名次和下一次进站 | 进入 iRacing 驾驶位 | [核对游戏连接](docs/guide/user-guide.md#先确认读到的是自己的车) |
-| 问「我还剩多少升油」 | 配置一个问答模型，播报可继续用本地声音 | [填写接口和密钥](docs/guide/api-setup.md) → [练习赛问第一句](docs/guide/user-guide.md#07-练习赛第一次问答) |
+| 问「我还剩多少升油」 | 游戏有读数，保留本地播报 | [试用离线问答](docs/guide/v2.0.0-offline-qa.md) → [练习赛问第一句](docs/guide/user-guide.md#07-练习赛第一次问答) |
+| 让模型补充分析或接手低分问题 | 启用 AI 工程师，配置问答模型 | [填写接口和密钥](docs/guide/api-setup.md) |
 | 听就位、邻车趋势、半程和完赛提醒 | 本地播报就绪，符合事件触发条件 | [主动赛事无线电](docs/guide/user-guide.md#主动赛事无线电) |
 | 用语音换胎、加油、快修或清洁挡风 | 实际游戏连接，单独授权进站控制，无需 AI | [逐项练习并核对四轮](docs/guide/user-guide.md#09-设置下一次进站) |
 | 在游戏里直接看到识别结果和回答 | 在 AI 工程师页独立开启 Overlay | [悬浮窗设置](docs/guide/user-guide.md#10-调整游戏内悬浮窗) |
@@ -51,7 +52,7 @@
 
 ## 上车之后
 
-按住 **右 Ctrl** 或自己绑定的方向盘按钮，说完一句再松开。先问「我还剩多少升油」，再跑几个有效圈，试试「上一圈哪一段慢」「后车离我几秒」。`—` 表示缺少可靠读数。油耗和续航是估算值，重要决定请与游戏核对。
+按住 **右 Ctrl** 或自己绑定的方向盘按钮，说完一句再松开。先问「我还剩多少升油」，再跑几个有效圈，试试「我上一圈多少」「前后车各差几秒」。`—` 表示缺少可靠读数。油耗和续航是估算值，重要决定请与游戏核对。
 
 | 快捷键 | 操作 |
 | --- | --- |
@@ -63,7 +64,7 @@
 
 ## 更新、隐私与反馈
 
-- **更新** 从 v1.9.5 起，在左下角版本号旁或右上角「关于」中点击 **检查更新** 才会查询 GitHub。新版需手动下载、校验和安装。[本版改动](docs/releases/v1.9.5.md) · [历次更新](RELEASE_NOTES.md)
+- **更新** 从 v1.9.5 起，在左下角版本号旁或右上角「关于」中点击 **检查更新** 才会查询 GitHub。新版需手动下载、校验和安装。[本版改动](docs/releases/v2.0.0.md) · [历次更新](RELEASE_NOTES.md)
 - **隐私** 本地 SenseVoice 识别和 ZipVoice 播报在电脑上运行。使用云端问答或云端语音时，相应服务会收到必要文本或比赛数据。模拟模式仍可能调用云服务。界面填写的密钥在完全退出后失效，隐藏到托盘时仍在运行。
 - **反馈** 安装版数据默认位于 `%LOCALAPPDATA%\LittleNavigator`。遇到问题先[按症状排查](docs/guide/user-guide.md#12-按症状排错)，再用脱敏信息[提交 Issue](https://github.com/xxushengcchen/LittleNavigator/issues)。请勿公开密钥或整包日志。漏洞请按[安全策略](SECURITY.md)私下报告。
 

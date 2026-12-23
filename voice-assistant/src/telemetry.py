@@ -60,6 +60,16 @@ FLAG_BITS = {
     "repair": 0x00100000,
 }
 
+_BEFORE_GREEN = FLAG_BITS["one_lap_to_green"] | FLAG_BITS["green_held"]
+_EXCLUDE_FROM_PACE = (
+    _BEFORE_GREEN | FLAG_BITS["red"] | FLAG_BITS["black"] | FLAG_BITS["furled"]
+    | FLAG_BITS["yellow"] | FLAG_BITS["yellow_waving"] | FLAG_BITS["caution"] | FLAG_BITS["caution_waving"]
+    | FLAG_BITS["disqualify"] | FLAG_BITS["dq_scoring_invalid"] | FLAG_BITS["repair"])
+
+# 试用阈值。用越界前后两次确认在赛道上的读数限制时长，不能只看离开时的单帧。
+_BRIEF_OFF_TRACK_S = .75
+_INCIDENT_UPDATE_S = 1.5
+
 # TrackWetness 枚举 → 文案档位
 WETNESS = {1: "dry", 2: "dry", 3: "damp", 4: "wet", 5: "wet", 6: "wet", 7: "wet"}
 
@@ -198,12 +208,34 @@ class Snapshot:
     # 派生量（由 DerivedTracker 填）
     fuel_per_lap: float | None = None
     laps_of_fuel: float | None = None
-    # 与前后车的差距（秒）与走势：+ 表示在追近/被追近
+    # 与前后车的差距（秒）及每秒变化，负值表示两车正在接近。
     gap_ahead_s: float | None = None
     gap_behind_s: float | None = None
     gap_ahead_trend: float | None = None    # 负 = 在追近前车
     gap_behind_trend: float | None = None   # 负 = 后车在追近（对我们不利）
     connection_epoch: int = 0
+    # 仅在圈末结算或补录时更新，随快照一起发布，问答线程不直接遍历采样线程的可变圈史。
+    recent_lap_times: tuple[tuple[int, float | None], ...] = ()
+    # 只统计本场实际观测到的完整圈，独立于游戏给出的 lap_best。
+    local_best_lap: float | None = None
+    # 圈数未读到不等于不限圈数，须有当前场次的明确声明。
+    session_laps_unlimited: bool = False
+    # 最近五圈的圈号、已结算圈时与同圈实际耗油。保留缺口，不拼接中断前后的圈。
+    recent_race_pace_laps: tuple[tuple[int, float | None, float | None], ...] | None = None
+    # 其中只供燃油估算的圈号。绝不能据此更新最快圈。
+    fuel_only_laps: tuple[int, ...] = ()
+    pace_lap_interrupted: bool = False
+
+    @property
+    def pace_flags_clear(self) -> bool:
+        return (self.session_flags_known and type(self.session_flags) is int
+                and not self.session_flags & _EXCLUDE_FROM_PACE)
+
+    @property
+    def player_in_pits(self) -> bool:
+        return bool(self.on_pit_road or self.in_pit_stall or (
+            self.car_in_pits and type(self.car_idx) is int
+            and 0 <= self.car_idx < len(self.car_in_pits) and self.car_in_pits[self.car_idx]))
 
     @property
     def flags(self) -> list[str]:
@@ -242,11 +274,17 @@ class DerivedTracker:
         # 审计 T07：跨线时官方圈速可能晚一两帧到，先记在这里等补结算。
         self._pending_lap: dict | None = None
         self._previous_official: float | None = None
+        self._race_green_time: float | None = None
+        self._local_best_lap: float | None = None
+        self._recent_race_pace_laps = ()
+        self._fuel_only_laps: tuple[int, ...] = ()
+        self._pending_pace: tuple[dict, float | None, float, bool] | None = None
         self._tyre_history={}
         self._gap_history={'ahead':[],'behind':[]}
         # 圈级历史：给 AI 上下文用。与 fuel_per_lap_samples 是两套判据——
         # 进站加油圈油耗不可信，但圈速与胎温仍然有效，不能因为油耗不可用就整圈丢掉。
         self.lap_records: list[dict] = []
+        self._recent_lap_times = ()
         self._lap_open: dict | None = None
         self._lap_crossed_pit = False
         # v1.5.4：分段计时模型。采样线程在 update() 里喂数据；
@@ -256,11 +294,16 @@ class DerivedTracker:
     def reset(self) -> None:
         self._last_lap = self._lap_start_fuel = self._last_fuel = None
         self._pending_lap = self._previous_official = None
+        self._race_green_time = self._local_best_lap = None
+        self._recent_race_pace_laps = ()
+        self._fuel_only_laps = ()
+        self._pending_pace = None
         self._valid_lap = False
         self.fuel_per_lap_samples.clear()
         self._tyre_history={}
         self._gap_history={'ahead':[],'behind':[]}
         self.lap_records.clear()
+        self._recent_lap_times = ()
         self._lap_open = None
         self._lap_crossed_pit = False
         self.segments.reset()
@@ -278,6 +321,99 @@ class DerivedTracker:
         """
         self.lap_records.append(summary)
         del self.lap_records[:-self.keep_laps]
+        self._publish_times()
+
+    def _publish_times(self):
+        self._recent_lap_times = tuple(
+            (r.get("lap"), None if r.get("in_pit") else r.get("lap_time"))
+            for r in self.lap_records[-5:])
+
+    @staticmethod
+    def _matches_start_lap(s: Snapshot, green_elapsed: float | None) -> bool:
+        """滚动发车可能从绿旗计时。仅用绿旗校验游戏成绩，不自行推算成绩。"""
+        idx = s.car_idx
+        if (green_elapsed is None or s.session_type != "race" or s.session_state != 4
+                or s.player_in_pits or s.is_on_track is False or s.on_track_player is False
+                or s.lap != 2 or type(s.lap_completed) is not int or s.lap_completed != 1
+                or type(idx) is not int or idx < 0 or not _positive(s.lap_last)
+                or abs(s.lap_last - green_elapsed) > 2.0
+                or idx >= len(s.car_completed_laps or ()) or idx >= len(s.car_last_laps or ())):
+            return False
+        completed, timing = s.car_completed_laps[idx], s.car_last_laps[idx]
+        return (type(completed) is int and completed == 1
+                and _positive(timing) and abs(timing - s.lap_last) <= .001)
+
+    @staticmethod
+    def _pace_surface(s: Snapshot) -> int | None:
+        """返回赛道状态。进站、慢行旗号、拖车或读数异常直接排除。"""
+        if (s.lap is None or not _nonneg(s.session_time)
+                or s.session_state not in (4, 5) or not s.pace_flags_clear
+                or s.player_in_pits or s.is_on_track is False or s.on_track_player is False
+                or _positive(s.tow_time_s) or s.pitstop_active):
+            return None
+        idx = s.car_idx
+        if not s.car_surfaces:
+            return 3  # 保留没有车阵数组时的普通圈判定，不作为短越界的恢复证据。
+        if type(idx) is int and 0 <= idx < len(s.car_surfaces):
+            surface = s.car_surfaces[idx]
+            if type(surface) is int and surface in (0, 3):
+                return surface
+        return None
+
+    def _update_pace_candidate(self, opened: dict, s: Snapshot) -> bool:
+        """赛道外期间暂停估算。只为燃油保留一次短暂越界且及时恢复的完整圈。"""
+        surface = self._pace_surface(s)
+        if surface is None or not self._valid_lap:
+            return False
+        now = s.session_time
+        if (not s.car_surfaces or type(s.incident_count) is not int
+                or not _positive(s.speed_kph) or s.speed_kph < 20
+                or now - opened["last_sample"] > 2):
+            opened["can_recover"] = False
+        opened["last_sample"] = now
+        if surface == 0 or opened["off_at"] is not None:
+            if not opened["can_recover"] or s.session_type != "race":
+                return False
+            if surface == 0:
+                if opened["recovered"] or s.lap != opened["lap"]:
+                    return False
+                if opened["off_at"] is None:
+                    opened["off_at"] = now
+            if not opened["recovered"]:
+                if now - opened["last_on_track"] > _BRIEF_OFF_TRACK_S or s.lap != opened["lap"]:
+                    return False
+                opened["recovered"] = surface == 3
+            # 越界事件可能延后记分。额外事故、扣分回退和无关的晚到事故均排除。
+            delta = s.incident_count - opened["incidents"]
+            if delta != int(opened["incident_seen"]):
+                if delta != 1 or now - opened["off_at"] > _INCIDENT_UPDATE_S:
+                    return False
+                opened["incident_seen"] = True
+        elif (opened["incidents"] is not None and s.incident_count is not None
+              and s.incident_count != opened["incidents"]):
+            return False
+        if surface == 3:
+            opened["last_on_track"] = now
+        return True
+
+    def _settle_pace(self, s: Snapshot) -> None:
+        """短窗口内等齐圈数与官方圈时。初步匹配的旧值不能刷新最快圈。"""
+        if self._pending_pace is None:
+            return
+        record, fuel, deadline, fuel_only = self._pending_pace
+        lap, timing = record["lap"], record["lap_time"]
+        if s.lap != lap + 1 or not _nonneg(s.session_time) or s.session_time > deadline:
+            self._pending_pace = None
+            return
+        if (self._pending_lap is not None or type(s.lap_completed) is not int or s.lap_completed != lap
+                or not _positive(timing) or not _positive(s.lap_last) or abs(timing - s.lap_last) > .001):
+            return
+        self._recent_race_pace_laps = (*self._recent_race_pace_laps[:-1], (lap, timing, fuel))
+        if fuel_only:
+            self._fuel_only_laps = (*self._fuel_only_laps, lap)
+        elif self._local_best_lap is None or timing < self._local_best_lap:
+            self._local_best_lap = timing
+        self._pending_pace = None
 
     def update(self, s: Snapshot) -> Snapshot:
         if (not s.connected or s.in_garage or s.session_id != self._session_id
@@ -287,6 +423,9 @@ class DerivedTracker:
             self.reset()
         self._session_id, self._session_time = s.session_id, s.session_time
         if not s.connected or s.in_garage:
+            s.local_best_lap = None
+            s.recent_race_pace_laps = ()
+            s.fuel_only_laps = ()
             return s
         # F6 为进站历史检测值；没有观察到有效进站时不把默认值当读数。
         if s.in_pit_stall and s.lap_completed is not None and s.lap_completed>=1:
@@ -304,44 +443,58 @@ class DerivedTracker:
         # 审计 T05：进站标记以前只在开圈时取一次，中途进站再出来就被当成
         # 干净圈，AI 圈史会把维修区行驶/PIT 停留算成节奏变化。
         # 只要本圈任何一帧在维修区（或停在维修位/该车 OnPitRoad），整圈记进站。
-        player_in_pits = bool(
-            s.car_in_pits and s.car_idx is not None
-            and 0 <= s.car_idx < len(s.car_in_pits) and s.car_in_pits[s.car_idx])
-        if s.on_pit_road or s.in_pit_stall or player_in_pits:
+        if s.player_in_pits:
             self._valid_lap = False
             if self._lap_open is not None:
                 self._lap_crossed_pit = True
+        # 绿旗至本车首次通过起终点的时间也属于发车圈，不能跨进站复用。
+        if s.player_in_pits or s.is_on_track is False or s.on_track_player is False:
+            self._race_green_time = None
+        elif (s.lap == 0 and self._race_green_time is None and s.session_id is not None
+                and s.session_type == "race" and s.session_state == 4
+                and s.pace_flags_clear and s.session_flags & FLAG_BITS["green"]
+                and not self._lap_crossed_pit
+                and _nonneg(s.session_time)):
+            self._race_green_time = s.session_time
+        if self._lap_open and self._lap_open["pace_candidate"]:
+            self._lap_open["pace_candidate"] = self._update_pace_candidate(self._lap_open, s)
         self._last_fuel = s.fuel_level
         # 每圈油量：用「上圈开始时的油量 − 本圈开始时的油量」估
-        if s.lap is not None and s.fuel_level is not None:
+        # 圈速历史不依赖油量读数。缺少任一端的油量时只跳过该油耗样本。
+        if s.lap is not None:
             if self._last_lap is None:
                 self._last_lap = s.lap
                 self._lap_start_fuel = s.fuel_level
                 self._open_lap(s)
             elif s.lap != self._last_lap:
-                if self._valid_lap and s.lap == self._last_lap + 1 and self._lap_start_fuel is not None:
+                if (self._valid_lap and s.lap == self._last_lap + 1
+                        and self._lap_start_fuel is not None and s.fuel_level is not None):
                     used = self._lap_start_fuel - s.fuel_level
                     if 0.05 < used < 20:      # 过滤进站加油等异常
                         self.fuel_per_lap_samples.append(used)
                         del self.fuel_per_lap_samples[:-self.keep_laps]
                 # 圈记录：`_derive_gaps` 已在上面跑过，此时 s 上的 gap 是本帧的，
                 # 而不是上一帧残留——顺序错了圈末差距会晚一圈。
+                crossed = s.lap == self._last_lap + 1
                 self._close_lap(s)
                 self._last_lap = s.lap
                 self._lap_start_fuel = s.fuel_level
-                self._valid_lap = not s.on_pit_road
-                self._open_lap(s)
+                self._valid_lap = not s.player_in_pits
+                self._open_lap(s, crossed=crossed)
 
         # 审计 T07：跨线时官方圈速可能晚一两帧到；这里补结算刚记录的那一圈。
         pending = self._pending_lap
         if pending is not None and pending.get("record") is not None:
             target = pending["target"]
-            fresh = s.lap_last if s.lap_last and s.lap_last > 0 else None
+            fresh = s.lap_last if _positive(s.lap_last) else None
             if s.lap != pending["record"]["lap"] + 1:
                 self._pending_lap = None
             elif (fresh is not None and fresh != pending["previous"]
-                  and abs(fresh - target) <= 2.0):
+                  and (abs(fresh - target) <= 2.0
+                       or (_nonneg(s.session_time) and s.session_time <= pending["deadline"]
+                           and self._matches_start_lap(s, pending["green_elapsed"])))):
                 pending["record"]["lap_time"] = round(fresh, 3)
+                self._publish_times()
                 sectors_now = self.segments.sectors_for(pending["record"]["lap"])
                 if sectors_now is not None:
                     pending["record"]["sectors"] = [
@@ -350,8 +503,19 @@ class DerivedTracker:
                 self._pending_lap = None
             elif s.session_time is not None and s.session_time > pending["deadline"]:
                 self._pending_lap = None        # 等不到就保持未知，绝不填旧值
-        if s.lap_last and s.lap_last > 0:
+        if _positive(s.lap_last):
             self._previous_official = s.lap_last
+        self._settle_pace(s)
+        if self._recent_race_pace_laps or s.source != "sim":
+            s.local_best_lap = self._local_best_lap
+            s.recent_race_pace_laps = self._recent_race_pace_laps
+            s.fuel_only_laps = self._fuel_only_laps
+            # 当前圈已经出现黄旗等中断，即使同一圈内恢复绿旗也不可直接复用旧节奏。
+            opened = self._lap_open
+            s.pace_lap_interrupted = not (opened and opened["pace_candidate"]
+                                          and (opened["off_at"] is None or opened["recovered"]))
+        if self._recent_lap_times or s.source != "sim":
+            s.recent_lap_times = self._recent_lap_times
         if self.fuel_per_lap_samples:
             # 用中位数抗单圈异常
             xs = sorted(self.fuel_per_lap_samples)
@@ -361,7 +525,7 @@ class DerivedTracker:
                 s.laps_of_fuel = s.fuel_level / s.fuel_per_lap
         return s
 
-    def _open_lap(self, s: Snapshot) -> None:
+    def _open_lap(self, s: Snapshot, *, crossed: bool = False) -> None:
         """开一个新圈：记住圈初状态，圈末收尾时用来算差值。"""
         self._lap_open = {
             "lap": s.lap,
@@ -369,8 +533,18 @@ class DerivedTracker:
             "session_time": s.session_time,
             "tyre": {w: dict(v) for w, v in (s.tyre_raw or {}).items()},
             "incidents": s.incident_count,
+            "can_recover": bool(s.car_surfaces and type(s.incident_count) is int
+                                and _positive(s.speed_kph) and s.speed_kph >= 20),
+            "last_sample": s.session_time,
+            "last_on_track": s.session_time,
+            "off_at": None,
+            "recovered": False,
+            "incident_seen": False,
+            # 中途接入的第一圈、跳圈后不完整的一圈，以及编队/发车圈均不纳入。
+            "pace_candidate": (crossed and s.lap > 1 and s.session_id is not None
+                               and s.session_state == 4 and self._pace_surface(s) == 3),
         }
-        self._lap_crossed_pit = bool(s.on_pit_road)
+        self._lap_crossed_pit = s.player_in_pits
 
     def _close_lap(self, s: Snapshot) -> None:
         """收尾上一圈并写入圈记录。
@@ -383,20 +557,28 @@ class DerivedTracker:
         opened = self._lap_open
         if opened is None:
             return
+        self._pending_pace = None
         # 圈号必须连续，否则是跳圈/重连，整圈数据不可信
         if s.lap is None or opened["lap"] is None or s.lap != opened["lap"] + 1:
             self._lap_open = None
+            self._recent_race_pace_laps = ()
+            self._fuel_only_laps = ()
             return
+        self._recent_race_pace_laps = (*self._recent_race_pace_laps[-4:], (opened["lap"], None, None))
+        self._fuel_only_laps = tuple(n for n in self._fuel_only_laps if n >= self._recent_race_pace_laps[0][0])
         # 跨线时人在维修区：这一圈圈速含维修区行驶时间，不是有效圈速
         if s.on_pit_road:
+            # 保留圈号缺口，避免刚出站时回退到 SDK 的进站圈成绩。
+            self._recent_lap_times = (*self._recent_lap_times[-4:], (opened["lap"], None))
             self._lap_open = None
             return
 
-        fuel_used = None
+        fuel_used = pace_fuel = None
         if self._valid_lap and opened["fuel_start"] is not None and s.fuel_level is not None:
             used = opened["fuel_start"] - s.fuel_level
             if 0.05 < used < 20:
                 fuel_used = round(used, 2)
+                pace_fuel = used
 
         tyre_now = s.tyre_raw or {}
         tyre = {}
@@ -419,13 +601,19 @@ class DerivedTracker:
         lap_elapsed = None
         if opened.get("session_time") is not None and s.session_time is not None:
             lap_elapsed = s.session_time - opened["session_time"]
+        green_elapsed = None
+        if (opened["lap"] == 1 and self._race_green_time is not None
+                and self._previous_official is None and not self._lap_crossed_pit
+                and _positive(lap_elapsed) and opened["session_time"] > self._race_green_time):
+            green_elapsed = s.session_time - self._race_green_time
         lap_time = None
         # 两圈相差不到 2 秒很常见。跨线值与前一帧完全一致时，只有
         # 计时也精确吻合才暂用该值，仍保留短窗口以接收晚到的正式成绩。
         unchanged = self._previous_official is not None and s.lap_last == self._previous_official
-        if s.lap_last and s.lap_last > 0 and (
+        if _positive(s.lap_last) and (
                 not unchanged or (lap_elapsed is not None and abs(s.lap_last - lap_elapsed) <= .001)):
-            if lap_elapsed is None or abs(s.lap_last - lap_elapsed) <= 2.0:
+            if (lap_elapsed is None or abs(s.lap_last - lap_elapsed) <= 2.0
+                    or self._matches_start_lap(s, green_elapsed)):
                 lap_time = round(s.lap_last, 3)
         record = {
             "lap": opened["lap"],
@@ -446,6 +634,10 @@ class DerivedTracker:
             "incidents": opened["incidents"],
         }
         self.record_lap(record)
+        deadline = (s.session_time or 0) + 2.5
+        if (opened["pace_candidate"] and self._valid_lap
+                and not self._lap_crossed_pit and _positive(lap_elapsed)):
+            self._pending_pace = record, pace_fuel, deadline, opened["recovered"]
         if (lap_time is None or unchanged) and lap_elapsed is not None:
             # 官方圈速晚到时先挂起，后面几帧（最多 2.5 秒）补上；
             # 一直等不到就保持未知，不拿上一圈的旧成绩顶替。
@@ -453,7 +645,8 @@ class DerivedTracker:
                 "record": record,
                 "previous": self._previous_official,
                 "target": lap_elapsed,
-                "deadline": (s.session_time or 0) + 2.5,
+                "green_elapsed": green_elapsed,
+                "deadline": deadline,
             }
         else:
             self._pending_lap = None
@@ -462,18 +655,20 @@ class DerivedTracker:
     def _derive_gaps(self,s):
         """按 SDK 的位置/估计时间读取邻车估计秒差，明确标为估计值。"""
         idx=s.car_idx;dist=s.car_lap_dist;times=s.car_est_times
-        if s.on_pit_road:return
-        # 车库/不在世界上时自己的 EstTime 会保留旧值（2026-10-14 实测），必须挡掉
-        if s.on_track_player is False:return
-        if idx is None or not dist or not times or not 0<=idx<min(len(dist),len(times)):
+        s.gap_ahead_trend = s.gap_behind_trend = None
+        # 进站、短暂离线或坏帧后不能跨越观测空白计算趋势。
+        if (s.player_in_pits or s.on_track_player is False or s.is_on_track is False
+                or type(idx) is not int or not dist or not times or not 0 <= idx < min(len(dist), len(times))
+                or not _nonneg(dist[idx]) or dist[idx] > 1 or not _nonneg(times[idx])):
+            for history in self._gap_history.values():
+                history.clear()
             return
-        if not 0<=dist[idx]<=1 or not math.isfinite(times[idx]) or times[idx]<0:return
         candidates=[]
         for i,pct in enumerate(dist):
-            if i==idx or i in s.pace_car_indices or i>=len(times) or not math.isfinite(pct) or not 0<=pct<=1:continue
+            if i==idx or i in s.pace_car_indices or i>=len(times) or not _nonneg(pct) or pct>1:continue
             if s.car_in_pits and i<len(s.car_in_pits) and s.car_in_pits[i]:continue
             if s.car_surfaces and i<len(s.car_surfaces) and s.car_surfaces[i] not in (2,3):continue
-            if not math.isfinite(times[i]) or times[i]<=0:continue
+            if not _positive(times[i]):continue
             candidates.append(i)
         period=s.lap_best if s.lap_best and s.lap_best>0 else s.lap_last
         for side in ('ahead','behind'):
@@ -490,7 +685,8 @@ class DerivedTracker:
             setattr(s,f'gap_{side}_s',gap);setattr(s,f'gap_{side}_idx',other);s.gap_estimated=True
             history=self._gap_history[side]
             now=s.session_time if s.session_time is not None else s.t
-            if history and (history[-1][2]!=other or now<history[-1][0]):history.clear()
+            if history and (history[-1][2] != other or not 0 <= now - history[-1][0] <= 2):
+                history.clear()
             if not history or now-history[-1][0]>=.25:history.append((now,gap,other))
             history[:]=[row for row in history if now-row[0]<=6]
             if history and now-history[0][0]>=3:
@@ -568,6 +764,9 @@ class SimTelemetry:
             car_setup_update=2, driver_setup_name='sim.sto', driver_setup_modified=False,
         )
         base.update(self.overrides)
+        if not self.advance and base["lap_completed"] == 11 and base["lap_last"] == 83.512:
+            base.setdefault("recent_lap_times", ((7, 84.281), (8, 84.053), (9, 83.912),
+                                                 (10, 83.740), (11, 83.512)))
         s = Snapshot(**base)
         # 让派生量有值，便于验证油量分支
         s.fuel_per_lap = 1.42
@@ -754,7 +953,11 @@ class IrsdkTelemetry:
             # 此时回退到「最后一场」等于拿上一场的数据冒充本场。
             # 精确匹配不到就保持未知。
             row=next((r for r in sessions if r.get('SessionNum')==want), None)
-            if row:s.track_rubber=row.get('SessionTrackRubberState')
+            if row:
+                s.track_rubber = row.get('SessionTrackRubberState')
+                s.session_laps_unlimited = (
+                    type(want) is int and want >= 0 and type(row.get('SessionNum')) is int
+                    and str(row.get('SessionLaps') or '').strip().casefold() == 'unlimited')
         except Exception:pass
         modified=driver.get('DriverSetupIsModified')
         s.driver_setup_modified=bool(modified) if modified is not None else None

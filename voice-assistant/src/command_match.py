@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from . import qa_pit_readings, qa_spoken
 from .phrase_match import normalize
 
 # 轮胎配方：广播 API 做不到，必须明确拒绝而不是将就执行。
@@ -320,6 +321,13 @@ def match(text: str) -> dict | None:
     # 0) 疑问句不是指令。「要不要加油」「该不该换胎」是分析问题，
     #    交给正常路由，别在这里把疑问当命令执行。
     if any(marker in q for marker in _QUESTION_MARKERS) or any(m in raw for m in ('?', '？')):
+        return None
+    # 无标点转写也能询问设置或勾选。仅放行整句只读语法，不改写车控口令。
+    if re.search("几|(?:选上|勾上|打勾|选中|勾选)了?没", q) and qa_pit_readings.match(qa_spoken.trim(q)):
+        return None
+    # “四条胎”也是换胎的口语简称。完整的历史检测读数请求不含任何换胎动作。
+    if re.fullmatch(r"(?:报一?下|查一?下|看一?下)?(?:上次|上回)?(?:进站|站里|维修区)"
+                    r"(?:检测|量|测)(?:到|出来)?的四(?:条|个)胎(?:温|温度|的温度|的磨损)", q):
         return None
 
     # 1) 明确做不到的，先说清楚，不要落到下面的「换胎」分支里去

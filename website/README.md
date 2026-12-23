@@ -26,7 +26,7 @@ python scripts/check_readme_links.py
 
 用 `npm run docs:offline` 在 `tmp/manual/` 生成可单独传阅的 HTML。图片、样式和脚本随文件保存，离线使用系统字体。打开即可查目录、点击图片放大、勾选赛前项目和打印。安装包、其他文档和外部服务链接需要联网。核对单供本次检查使用，不写入软件设置。
 
-网页修改后按[开发指南](../DEVELOPMENT.md)运行 `npm run test:browser`。检查日间和夜间主题、窄屏目录、表格与复制按钮。发布新版时还要更新首页和指南中的文件名、版本号、下载地址、校验值和版本记录。
+网页修改后按[开发指南](../DEVELOPMENT.md)运行 `npm run test:browser`。检查日间和夜间主题、窄屏目录、表格与复制按钮。发布新版时还要更新首页和指南中的文件名、版本号、下载地址、校验清单链接和版本记录。
 
 ## 静态部署
 
@@ -47,4 +47,4 @@ python scripts/check_readme_links.py
 - `styles/tokens.css`、`scripts/theme.js`、`fonts.css` 与 `voice-assistant/app/static/` 同名文件保持字节一致。修改后同步两处，便于独立部署与离线打包。
 - `fonts/` 与软件共用三套本地 WOFF2 字体和 OFL 许可。角色图标和赞助商 PNG 保留原始像素与比例，赞助商源文件来自仓库 `assets/readme/`。资源来源与许可见仓库 `ASSETS-LICENSE.md` 和 `THIRD_PARTY_NOTICES.md`。
 - `voice-assistant/tools/test_design.cjs` 会校验共用文件的字节一致性，并运行双主题浏览器检查。
-- 下载按钮指向官方最新 GitHub Release。指南按指定版本写明校验值，其他版本的安装包和 `SHA256SUMS.txt` 以对应公开 Release 的附件为准。
+- 下载按钮指向官方最新 GitHub Release。指南提供指定版本的安装包与 `SHA256SUMS.txt` 链接，校验时请使用同一版本的附件。

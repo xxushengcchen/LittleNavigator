@@ -6,8 +6,8 @@ const scenes = {
     route: "AI 工程师 · 官方分段", label: "S2 时间差", value: "+0.31 s", context: "比较对象", detail: "赛道前车"
   },
   fuel: {
-    q: "车手 · 油还够跑完吗？", answer: "按当前油耗估算还能跑约 13 圈。完赛所需圈数还不确定。",
-    route: "AI 工程师 · 参考当前油耗", label: "当前油量", value: "18.4 L", context: "平均油耗", detail: "1.42 L / 圈"
+    q: "车手 · 油还够跑完吗？", answer: "还能跑约 13 圈，缺少可靠的比赛剩余圈数，暂时无法判断。",
+    route: "本地燃油问答 · 参考当前油耗", label: "当前油量", value: "18.4 L", context: "平均油耗", detail: "1.42 L / 圈"
   },
   pit: {
     q: "车手 · 帮我取消换胎。", answer: "收到，已取消四轮换胎。其他进站项目保持原样。",

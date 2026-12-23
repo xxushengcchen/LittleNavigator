@@ -35,7 +35,31 @@ from .phrase_match import normalize
 
 def asks_lap_gap(q: str) -> bool:
     """圈差不能由秒差替代，也不能交给模型从秒差猜算。"""
-    return bool(re.search(r'(?:差|落后|领先|相隔|套).{0,6}(?:几|多少|[0-9]+)圈|圈差|套圈', normalize(q)))
+    text = normalize(q)
+    # 终点是本场赛程的终点，整句没有其他车辆或比较对象。
+    if re.fullmatch(r"(?:这场|本场|这节)(?:比赛)?(?:离|距离|到)(?:跑完|完赛|收旗|终点)还差(?:几|多少)圈[了啊呀呢]?", text):
+        return False
+    if re.fullmatch(r"(?:我|咱们?)?(?:要?到|离|距离)(?:完赛|终点|比赛结束|收旗|方格旗)还差(?:几|多少)圈[了啊呀呢]?", text):
+        return False
+    if re.fullmatch(r"(?:我|比赛|这场比赛)?还差(?:几|多少)圈(?:就|才)?(?:完赛|到终点|比赛结束|收旗)[了啊呢]?", text):
+        return False
+    # “比我快几圈”不能用上圈快了几秒回答。保留“前车跑完几圈”
+    # 和“比最近三圈平均快几秒”等有明确圈数窗口或秒数的查询。
+    if re.search(r"前车|后车|前面|后面|前边|后边|对手|领跑|头车|比我|我比", text):
+        if re.search(r"(?:[快慢]|[多少]跑|领先|落后|差|相隔)(?:了|我|前车|后车|他|她){0,3}(?:几|多少)个?圈", text):
+            return True
+    # “上圈差几秒”中的“圈”属于“上圈”。仍然拦截“上圈差几圈”和明确的圈差。
+    text = re.sub(r"((?:(?:上|那|前)一?|单|两|最快|最佳)圈)差(?=了?(?:多少|几(?:个十分之一)?)秒|得)", r"\1相差", text)
+    # 同一句已给出两份圈速参照时，“上圈差多少”也表示用时差。
+    if re.fullmatch(r"(?:前车|后车)的?(?:最快|最佳)圈速?(?:跟|和|与)我的?(?:最快|最佳)圈速?相?差多少秒?", text):
+        return False
+    text = re.sub(r"((?:上|那)一?圈.*(?:上一?|最快|最佳)圈)差(?=多少(?!圈))", r"\1相差", text)
+    # 明示升、秒或用时的个人窗口比较，仍然拦截圈数和套圈问题。
+    if re.search(r"[三五35]圈", text) and not re.search(r"前车|后车|领先|落后|套圈|几圈|多少圈", text):
+        text = re.sub(r"((?:上|那|最快|最慢|最差|最好|两)一?圈)差(?=了?(?:几升|多少(?:油|升|时间|秒)|几秒))",
+                      r"\1相差", text)
+    return bool(re.search(r'(?:差|落后|领先|相隔|套).{0,6}(?:几|多少|[0-9]+)圈|圈差|套圈|'
+                          r'(?:落后|领先|相隔|套).{0,6}(?<![上那这前最])[一二两三四五六七八九十]+圈', text))
 
 
 class QueryKind(str, Enum):
@@ -116,6 +140,11 @@ WEAK_OPERATION_WORDS: tuple[str, ...] = (
 )
 
 
+def asks_current_bias(q: str) -> bool:
+    """完整的已设定读数问句。带目标值、请求调整或省略“了”的句子仍按操作处理。"""
+    return bool(re.fullmatch(r"(?:刹车|制动)(?:平衡|偏置)(?:现在|目前|当前)调到了百分之(?:几|多少)[啊呢]?", q))
+
+
 def classify(text: str, intent: str | None) -> QueryKind:
     """把一句话归到五类之一。
 
@@ -124,11 +153,15 @@ def classify(text: str, intent: str | None) -> QueryKind:
     q = normalize(text)
 
     # 1) 红线优先：词表重叠时以安全为准（见模块 docstring）
-    if any(word in q for word in SAFETY_WORDS):
+    # 数圈时的“几号圈”不是日期。仅对明确的近期最快/最慢圈号问句消除此歧义。
+    safety_text = q
+    if re.fullmatch(r"(?:最近|近|过去|这)[三五35]圈(?:里|中)?(?:我)?(?:跑得|用时)?最[快慢短长](?:的)?那圈是几号圈[啊呢]?", q):
+        safety_text = q.replace("几号圈", "第几圈")
+    if any(word in safety_text for word in SAFETY_WORDS):
         return QueryKind.SAFETY
 
     # 2) 能力边界：明确的代做/驾驶输入请求
-    if any(word in q for word in OPERATION_WORDS):
+    if any(word in q for word in OPERATION_WORDS) and not asks_current_bias(q):
         return QueryKind.OPERATION
 
     # 2b) 进站服务指令（换胎/加油/快修/撕膜/清空）。

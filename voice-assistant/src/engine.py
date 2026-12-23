@@ -3,7 +3,7 @@
 原预录语音包（VoicePack / spmsg.txt / 片段拼装）与短语库路由已移除：
   · 进站改车指令仍 100% 走确定性本地词表（command_match + CarController），绝不经大模型；
   · 安全/能力红线与全量分段规则留在本地拦截；
-  · 其余全部赛场问答统一交由 AI 比赛工程师结合实时遥测生成简短中文，再通过
+  · 本地问答目录和燃油、圈速、邻车规则直接查询当前遥测，其余问答交由 AI 比赛工程师，再通过
     本地离线 ZipVoice-Distill（或云端 TTS）合成语音播报。
 """
 from __future__ import annotations
@@ -18,12 +18,13 @@ import sys
 import threading
 import time
 import uuid
-from typing import Any
+from typing import Any, Callable, NamedTuple
 
-from . import car_control, command_match
+from . import car_control, command_match, fuel_qa, qa_confidence, qa_library, race_intent, race_qa
 from . import config as cfg_mod
 from . import telemetry
 from .ai_pipeline import AiPipeline, should_engage
+from .local_answer import Answer
 from .player import Player
 from .proactive_radio import ProactiveRadio
 from .query_class import QueryKind, asks_lap_gap, classify
@@ -49,6 +50,35 @@ SAFETY_REFUSE_TEXT = "这类问题不回答，请专心比赛。"
 LAP_GAP_REFUSE_TEXT = "没有可靠圈差，不拿秒差充数。"
 EMPTY_HEARD_TEXT = "没听到内容，请按住说话键重说一次。"
 FULL_SPLIT_TEXT = "专心开车，杂事交给我就好。"
+LOW_CONFIDENCE_TEXT = "暂时答不了，请换个说法。"
+
+
+class _LocalQuery(NamedTuple):
+    layer: str
+    intent: str
+    label: str
+    resolve: Callable[[str, telemetry.Snapshot], Answer]
+
+
+def _catalog_query(key: str, variant: int = 0) -> _LocalQuery:
+    if key.startswith("fuel_"):
+        intent = key[5:]
+        return _LocalQuery("local_fuel", intent, fuel_qa.LABELS[intent], fuel_qa.answer)
+    if key in race_intent.LABELS:
+        layer = "local_lap" if key in race_intent.LAP_LABELS else "local_neighbor"
+        return _LocalQuery(layer, key, race_intent.LABELS[key], race_qa.answer)
+    if key in qa_library.PAIRS:
+        label = qa_library.PAIRS[key][0]
+    elif key in qa_library.LIMITS:
+        label = qa_library.LIMITS[key][0]
+    else:
+        label = qa_library.LABELS[key]
+    return _LocalQuery("local_info", key, label, functools.partial(qa_library.answer, variant=variant))
+
+
+def _local_query(text: str, previous: str = "") -> _LocalQuery | None:
+    proposal = qa_confidence.propose(text, previous)
+    return _catalog_query(proposal.key, proposal.variant) if proposal.accepted else None
 
 
 def _format_cc_confirm(action: dict) -> str:
@@ -74,6 +104,7 @@ def exclusive(fn):
 
 
 class Assistant:
+    _previous_local: qa_library.Previous | None = None
     _ai_epoch = 0
     _pit_epoch = 0
     _simulated = False
@@ -215,6 +246,33 @@ class Assistant:
         tts = {**ai["tts"], "adapter": "local", "local_voice": voice}
         return self._build_tts({**self.cfg, "ai": {**ai, "tts": tts}})
 
+    def _refusal_tts(self):
+        """拒答永远不调用云端合成。尊重用户的播报开关和本地音色。"""
+        tts_cfg = ((self.cfg.get("ai") or {}).get("tts") or {})
+        if not getattr(self.player, "enabled", False) or tts_cfg.get("adapter", "off") == "off":
+            return None
+        if self.tts is not None and self.tts.adapter == "local":
+            return self.tts
+        voice = tts_cfg.get("local_voice")
+        return self.tts_preview(voice if voice in cfg_mod.LOCAL_TTS_VOICES else "naidou")
+
+    def _ai_blocker(self):
+        if self.ai is None:
+            return "请先在「AI 工程师」页面配置并启用大模型。"
+        if not self.ai.available:
+            return ("模型连续超时，已暂时熔断。30 秒后可重试，或测试连接恢复。"
+                    if self.ai.breaker.should_skip()
+                    else "请在「AI 工程师」页面填写完整的接口地址、模型名和 API Key。")
+        return None
+
+    def _local_refusal(self, rec, reason, text=LOW_CONFIDENCE_TEXT):
+        rec.update(ok=False, layer="ai_unconfigured", reason=reason, text=text, ai_eligible=False)
+        self._live(state="answer", answer=text, error="")
+        print(f"  ↩ {text}（{reason}）", file=self.out)
+        rec["refusal_spoken"] = self._play_tts(self._refusal_tts(), text)
+        self._log(self.miss_log, rec)
+        return rec
+
     # ------------------------------------------------------------------ live
     def _live(self, **fields: str) -> None:
         live = getattr(self, "live", None)
@@ -344,7 +402,7 @@ class Assistant:
     @exclusive
     def ask(self, text: str, *, source: str = "keyboard",
             extra: dict[str, Any] | None = None) -> dict:
-        """本地预检（空输入 / 全量分段 / 确定性进站控制 / 红线拦截）。
+        """本地预检、进站控制和只读遥测问答。
 
         正常赛场问答不在这里阻塞等大模型——标记 `ai_eligible=True` 并尽快
         释放 `_operation_lock`，由上层（Service / voice_app）锁外调 `ask_ai()`，
@@ -354,6 +412,7 @@ class Assistant:
         extra = dict(extra or {})
         capture = extra.pop("_capture", {})  # 不把临时场次校验信息写入日志。
         clean = (text or "").strip()
+        previous, self._previous_local = self._previous_local, None
         self.set_heard(clean)
         self._live(state="thinking", answer="", error="")
         rec: dict = {"q": clean, "source": source, **extra}
@@ -412,26 +471,56 @@ class Assistant:
             self._log(self.miss_log, rec)
             return rec
 
-        # 5) 其余全部赛场问答 → 交给 AI 比赛工程师
-        if self.ai is None:
-            msg = "请先在「AI 工程师」页面配置并启用大模型。"
-            p(f"  ✗ {msg}")
-            rec.update({"ok": False, "layer": "ai_unconfigured", "reason": msg,
-                        "ai_eligible": False})
-            self._live(state="error", answer="", error=msg)
-            self._log(self.miss_log, rec)
+        # 5) 只读查询在进站与安全校验之后处理。命中后即使数据不足也不交给模型猜。
+        # 追问只继承同一输入通道、同一场次的查询类型。所有读数重新取同一帧。
+        pending = previous if previous and qa_library.follow_up(clean, previous.key) else None
+        current = self.snapshot() if pending else None
+        context = pending.key if pending and pending.valid(current, source) else ""
+        proposal = qa_confidence.propose(clean, context)
+        rec.update(proposal.trace())
+        if current is None and (proposal.accepted or capture):
+            current = self.snapshot()
+        expired = capture and (
+            capture.get("session") != current.session_id or capture.get("connection") != current.connection_epoch
+            or time.monotonic() - capture.get("released_at", time.monotonic()) > 5)
+        if proposal.accepted:
+            query = _catalog_query(proposal.key, proposal.variant)
+            snap = current
+            if expired:
+                result = Answer("这条提问已过期，请重新提问。", "unavailable")
+            else:
+                result = query.resolve(query.intent, snap)
+            key = f"fuel_{query.intent}" if query.layer == "local_fuel" else query.intent
+            rec.update({"layer": query.layer, "kind": QueryKind.KNOWN.value,
+                        "intent": key, "ai_eligible": False,
+                        "ok": result.status == "answered", "text": result.text,
+                        "local_status": result.status})
+            if query.layer == "local_fuel":
+                rec["fuel_status"] = result.status
+            if not rec["ok"]:
+                rec["reason"] = result.text
+            elif key in qa_library.LABELS:
+                self._previous_local = qa_library.Previous(
+                    key, source, snap.session_id, snap.connection_epoch, time.monotonic())
+            self._speak_text(result.text)
+            self._log(self.qa_log if rec["ok"] else self.miss_log, rec)
             return rec
 
-        if not self.ai.available:
-            msg = ("模型连续超时，已暂时熔断。30 秒后可重试，或测试连接恢复。"
-                   if self.ai.breaker.should_skip()
-                   else "AI 尚未填写完整的接口地址与 API Key。")
-            p(f"  ✗ {msg}")
-            rec.update({"ok": False, "layer": "ai_unconfigured", "reason": msg,
-                        "ai_eligible": False})
-            self._live(state="error", answer="", error=msg)
+        # 6) 未达到本地分界点时，仅转交原句，不提供低分猜测或其遥测答案。
+        if expired:
+            msg = "这条提问已过期，请重新提问。"
+            rec.update(ok=False, layer="refuse", reason=msg, text=msg,
+                       ai_eligible=False, local_status="unavailable")
+            self._live(state="answer", answer=msg, error="")
+            self._play_tts(self._refusal_tts(), msg)
             self._log(self.miss_log, rec)
             return rec
+        if proposal.method == "clarify":
+            rec["local_status"] = "clarify"
+            if proposal.key == "fuel_clarify":
+                rec["fuel_status"] = "clarify"
+        if reason := self._ai_blocker():
+            return self._local_refusal(rec, reason)
 
         if source == "voice":
             cue = getattr(self.player, "radio_cue", None)
@@ -631,6 +720,12 @@ class Assistant:
                      "kind": kind.value}
         rec.pop("ai_eligible", None)
         skip_start_beep = rec.pop("_skip_start_beep", False) is True
+        handoff = "local_confidence" in rec and rec.get("layer") == "ai_pending"
+        if handoff:
+            if reason := self._ai_blocker():
+                return self._local_refusal(rec, reason)
+            rec.pop("local_status", None)
+            rec.pop("fuel_status", None)
         if self.ai is None:
             rec.update({"ok": False, "layer": "ai_unconfigured", "reason": "AI 未启用"})
             return rec
@@ -656,6 +751,7 @@ class Assistant:
                 text, snap, kind, laps,
                 rule_ok=rule_ok, intent=intent,
                 cancelled=ai_cancelled,
+                **({"skip_learn": True} if handoff else {}),
                 **({"skip_start_beep": True} if skip_start_beep else {}),
             )
         except Exception as exc:   # noqa: BLE001
@@ -718,19 +814,22 @@ class Assistant:
         print(f"  ↩ 「{clean}」", file=self.out)
         if self.live.get("state") != "error":
             self._live(state="answer", answer=clean, error="")
-        if self.tts is None or not getattr(self.player, "enabled", True):
+        return self._play_tts(self.tts, clean)
+
+    def _play_tts(self, engine, clean: str) -> bool:
+        if engine is None or not getattr(self.player, "enabled", True):
             return False
         try:
             can_stream = (
-                getattr(self.tts, "supports_streaming", False) is True
+                getattr(engine, "supports_streaming", False) is True
                 and self.player is not None
                 and getattr(self.player, "supports_streaming", False) is True
                 and callable(getattr(self.player, "play_stream", None))
             )
             if can_stream:
-                self.player.play_stream(self.tts.synth_stream(clean))
+                self.player.play_stream(engine.synth_stream(clean))
                 return True
-            audio = self.tts.synth(clean)
+            audio = engine.synth(clean)
             if audio:
                 self.player.play_bytes(audio)
                 return True
@@ -820,8 +919,12 @@ class Assistant:
         clean = (text or "").strip()
         snap = self.snapshot()
         cc = self.peek_car_command(clean)
+        previous = self._previous_local
+        context = previous.key if previous and previous.valid(snap, "keyboard") else ""
         kind = QueryKind.OPERATION if cc is not None else classify(clean, None)
         blocked = None
+        proposal = None
+        reason = None
 
         if not clean:
             pre = {"state": "miss", "label": "输入为空", "detail": EMPTY_HEARD_TEXT}
@@ -853,30 +956,40 @@ class Assistant:
         elif kind is QueryKind.OPERATION:
             pre = {"state": "miss", "label": "能力边界拦截", "detail": UNSUPPORTED_OP_TEXT}
             route_target = "safety"
+        elif (proposal := qa_confidence.propose(clean, context)).accepted:
+            query = _catalog_query(proposal.key, proposal.variant)
+            result = query.resolve(query.intent, snap)
+            kind = QueryKind.KNOWN
+            pre = {"state": "hit", "label": f"本地 · {query.label}",
+                   "detail": result.text}
+            route_target = query.layer
+        elif reason := self._ai_blocker():
+            pre = {"state": "miss", "label": "本地拒答", "detail": LOW_CONFIDENCE_TEXT}
+            route_target = "ai_unconfigured"
         else:
-            pre = {"state": "hit", "label": "放行至 AI 工程师",
-                   "detail": "结合当前遥测与圈速历史生成简洁中文回答，并通过三道事实校验"}
+            pre = {"state": "hit", "label": "转交 AI 工程师",
+                   "detail": "本地匹配分不足，交给模型结合遥测回答，不采用本地猜测。"}
             route_target = "ai"
 
         # 第二段：AI 工程师状态
-        if route_target != "ai":
+        if reason:
+            ai_check = {"state": "miss", "label": "AI 未启用" if self.ai is None else "AI 暂不可用",
+                        "detail": reason}
+        elif route_target != "ai":
             ai_check = {"state": "skip", "label": "不经过模型",
-                        "detail": "该指令由本地确定性逻辑处理，不消耗模型额度"}
-        elif self.ai is None:
-            ai_check = {"state": "miss", "label": "AI 未启用",
-                        "detail": "请先在「AI 工程师」页配置接口、模型与 API Key 并开启"}
-        elif not self.ai.available:
-            ai_check = {"state": "miss",
-                        "label": "已熔断" if self.ai.breaker.should_skip() else "缺密钥或地址",
-                        "detail": ("模型连续超时，30 秒后可重试，或测试连接恢复。"
-                                   if self.ai.breaker.should_skip() else "请检查模型配置。")}
+                        "detail": "本地处理，不消耗问答模型额度"}
         else:
             model_name = ((self.cfg.get("ai") or {}).get("model") or "已配置模型")
             ai_check = {"state": "hit", "label": f"就绪 · {model_name}",
                         "detail": "将携带实时遥测上下文请求模型，并校验数值来源与字数上限"}
 
         # 第三段：语音合成通道
-        tts_st = self.tts_status()
+        if reason:
+            local = self._refusal_tts()
+            tts_st = ({"adapter": "local", **local.local_status()} if local is not None
+                      else {"adapter": "off", "ready": False})
+        else:
+            tts_st = self.tts_status()
         adapter_names = {"local": "本地离线 ZipVoice", "doubao": "豆包云端 TTS",
                          "openai": "OpenAI 兼容 TTS", "off": "仅文字（未开启播报）"}
         if tts_st["adapter"] == "off":
@@ -893,6 +1006,7 @@ class Assistant:
 
         return {
             "text": clean,
+            **(proposal.trace() if proposal else {}),
             "kind": kind.value,
             "route": route_target,
             "can_execute": blocked is None,

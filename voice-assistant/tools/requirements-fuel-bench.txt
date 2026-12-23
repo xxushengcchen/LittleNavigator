@@ -1,0 +1,5 @@
+# Only for comparing optional local encoders. Do not bundle in the application.
+numpy==2.5.4
+onnxruntime==1.32.0
+safetensors==0.8.0
+tokenizers==0.22.2

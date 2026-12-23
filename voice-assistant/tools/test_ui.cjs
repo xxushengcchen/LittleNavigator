@@ -68,7 +68,13 @@ function merge(a, b) {
 
   let state = fixture;
   const previews = {};
-  for (const text of ["油还够跑完吗", "帮我取消换胎", "为什么给我黑旗"]) {
+  const localRoutes = {
+    local_fuel: ["还剩多少油", "每圈油耗多少", "这箱油还能跑几圈", "油够完赛吗", "需要省油吗", "油还够跑完吗"],
+    local_lap: ["我上一圈多少", "上一圈比最佳慢多少"],
+    local_neighbor: ["前车离我多远", "后车在追近吗", "前车比我快多少", "我比前车快多少"],
+    local_info: ["我现在排第几", "比赛还有多久", "前后车各差几秒", "气温和地温多少", "水温和油温多少", "进站限速多少", "还剩几次快修", "最近五圈稳定吗"]
+  };
+  for (const text of [...Object.values(localRoutes).flat(), "分析我最近的比赛节奏", "帮我取消换胎", "为什么给我黑旗"]) {
     const r = await request.post(baseUrl + "/api/ask", { headers: { "X-Assistant-Token": token }, data: { text, play: false } });
     assert.equal(r.status(), 200);
     previews[text] = await r.json();
@@ -78,6 +84,23 @@ function merge(a, b) {
     }
     previews[text].tts_check = { state: "hit", label: "本地离线 ZipVoice · 就绪", detail: "模型目录：models/tts（纯 CPU · 免 API Key）" };
   }
+  await check("Fuel, lap and neighbor examples use local previews without AI or pit commands", async () => {
+    for (const [expected, questions] of Object.entries(localRoutes)) {
+      for (const text of questions) {
+        const tr = previews[text];
+        assert.equal(tr.route, expected, text);
+        assert.equal(tr.ai_check.state, "skip", text);
+        assert.ok(tr.local_confidence >= tr.local_threshold && tr.local_threshold > 0, text);
+        assert.ok(tr.precheck.detail && !tr.cc_action && !tr.playback, text);
+      }
+    }
+    const low = previews["分析我最近的比赛节奏"];
+    assert.equal(low.route, "ai_unconfigured");
+    assert.equal(low.ai_check.state, "miss");
+    assert.ok(low.local_confidence < low.local_threshold);
+    assert.equal(previews["帮我取消换胎"].route, "car_control");
+    assert.equal(previews["为什么给我黑旗"].route, "safety");
+  });
 
   await page.route("**/api/**", async route => {
     const r = route.request(), u = new URL(r.url());
@@ -177,6 +200,15 @@ function merge(a, b) {
       await page.waitForTimeout(100);
     }
     await page.screenshot({ path: path.join(out, file), fullPage: false });
+    if (id === "debug") {
+      await check("An unconfigured low-confidence question previews a local refusal", async () => {
+        await page.locator("#ira-q").fill("分析我最近的比赛节奏");
+        await page.locator("#ira-send").click();
+        await page.locator("[data-dbg-l1-state]").filter({hasText:"本地拒答"}).waitFor({timeout:5000});
+        assert.match(await page.locator("[data-dbg-l1-detail]").innerText(), /本地匹配 0 分，门槛 \d+ 分/);
+        assert.match(await page.locator("[data-audition]").innerText(), /本地拒答/);
+      });
+    }
     if (id === "dash") {
       await page.locator("#ira-panel-dash .pit-summary").screenshot({ path: path.join(out, "pit-detail.png") });
     }

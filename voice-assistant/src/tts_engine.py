@@ -198,6 +198,26 @@ _CAR_BRAND_RE = (
 )
 
 
+def _local_race_phrasing(text: str) -> str:
+    """只调整离线问答的完整播报句式，保留屏显、比较方向和原始精度。"""
+    # 连续三个相同的小数位容易吞音，改按整毫秒念，避免把“四四四”听成“四十四”。
+    lap = re.fullmatch(r"((?:你|前车|后车)上一圈跑了(?:\d+分)?\d+)\.([1-9]{3})秒。", text)
+    if lap and len(set(lap[2])) == 1:
+        return f"{lap[1]}秒{lap[2]}毫秒。"
+    # 让“慢十一”中的形容词和数词分开，同时保留各自上一圈的比较口径。
+    delta = re.fullmatch(r"(按各自上一圈，(?:你比[前后]车|[前后]车比你)[快慢])\s*(\d+(?:\.\d+)?)\s*秒。", text)
+    if delta:
+        return f"{delta[1]}了{delta[2]}秒。"
+    # 短句逗号会触发两次独立合成。合并后可以减少句中再次起音的噪声。
+    fuel_range = re.fullmatch(r"按当前油耗，还能跑约\s*(\d+(?:\.\d+)?)\s*圈。", text)
+    if fuel_range:
+        return f"照现在的油耗大概还能跑{fuel_range[1]}圈。"
+    trend = re.fullmatch(r"按最近几秒的估计，(前车在拉开差距|你在追近前车|你在甩开后车|后车在追近你)。", text)
+    if trend:
+        return f"按最近几秒估算{trend[1]}。"
+    return text
+
+
 def normalize_local_tts_text(text: str, *, keep_racing_english: bool = False) -> str:
     """本地离线 ZipVoice 发声前的赛车中文口语化规整（不改写任何数值口径）。
 
@@ -208,6 +228,7 @@ def normalize_local_tts_text(text: str, *, keep_racing_english: bool = False) ->
     out = (text or "").strip()
     if not out:
         return ""
+    out = _local_race_phrasing(out)
 
     # 1. 常见英文赛车口令与缩写（仅在缺少英文词典时转中文，避免 OOV 吞词）
     if not keep_racing_english:

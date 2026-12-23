@@ -40,7 +40,9 @@ class KeyIsolationTests(unittest.TestCase):
 
     def _assistant(self):
         cfg = config.load(self.root / "config.yaml")
-        return Assistant(cfg, no_play=True, out=unittest.mock.MagicMock())
+        assistant = Assistant(cfg, force_sim=True, no_play=True, out=unittest.mock.MagicMock())
+        self.addCleanup(assistant.close)
+        return assistant
 
     def test_config_load_keeps_key_internally(self):
         cfg = config.load(self.root / "config.yaml")

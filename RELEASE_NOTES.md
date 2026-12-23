@@ -2,6 +2,12 @@
 
 [完整使用指南](docs/guide/user-guide.md) · [文档目录](docs/README.md) · [下载最新正式版](https://github.com/xxushengcchen/LittleNavigator/releases/latest) · [历次许可变更](LICENSE-CHANGE.md)
 
+## 🏁 小小领航员 v2.0.0
+
+常用比赛问答支持离线作答。新增双项查询、短追问和本地匹配分预检，低分问题可交给已配置的大模型。更新了图文指南和安装说明。
+
+[完整说明](docs/releases/v2.0.0.md) · [离线问答练习](docs/guide/v2.0.0-offline-qa.md) · [下载安装](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.0.0)
+
 ## 🏁 小小领航员 v1.9.5
 
 增加检查更新、独立试录与下次启动监听选项，改进 GT3 进站轮位显示、语音口令保护和比赛问答校验。

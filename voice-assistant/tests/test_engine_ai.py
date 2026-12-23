@@ -88,13 +88,13 @@ class AssistantAiTests(unittest.TestCase):
 
     def test_normal_racing_question_marks_ai_eligible(self):
         a = self._assistant(ai_enabled=True)
-        rec = a.ask("油还够跑完吗", source="voice")
+        rec = a.ask("我上一圈为什么慢了", source="voice")
         self.assertTrue(rec["ai_eligible"])
         self.assertEqual(rec["layer"], "ai_pending")
 
     def test_normal_question_when_ai_disabled_gives_clear_error(self):
         a = self._assistant(ai_enabled=False)
-        rec = a.ask("油还够跑完吗", source="voice")
+        rec = a.ask("我上一圈为什么慢了", source="voice")
         self.assertFalse(rec["ok"])
         self.assertFalse(rec.get("ai_eligible", False))
         self.assertEqual(rec["layer"], "ai_unconfigured")
@@ -121,11 +121,16 @@ class AssistantAiTests(unittest.TestCase):
 
     def test_explain_returns_three_stage_preview(self):
         a = self._assistant(ai_enabled=True, tts={"adapter": "local"})
-        tr = a.explain("油还够跑完吗")
+        tr = a.explain("我上一圈为什么慢了")
         self.assertEqual(tr["route"], "ai")
         self.assertEqual(tr["precheck"]["state"], "hit")
         self.assertEqual(tr["ai_check"]["state"], "hit")
         self.assertIn("snapshot", tr)
+
+        fuel = a.explain("油还够跑完吗")
+        self.assertEqual(fuel["route"], "local_fuel")
+        self.assertEqual(fuel["ai_check"]["state"], "skip")
+        self.assertIn("够完赛", fuel["precheck"]["detail"])
 
         tr_cc = a.explain("帮我取消换胎")
         self.assertEqual(tr_cc["route"], "car_control")

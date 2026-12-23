@@ -94,6 +94,15 @@ class EngineCarTests(unittest.TestCase):
         self.assertEqual(sdk.calls, [(7, 0), (3, 0)])
         self.assertEqual(spoken, ["已设置换胎。"])
 
+    def test_fuel_questions_never_write_even_with_car_control_enabled(self):
+        sdk = FakeSdk()
+        a = self._assistant(sdk=sdk)
+        for q in ("还剩多少油", "油够跑到终点吗", "我该省油吗", "油还够吗", "要不要加油",
+                  "这圈别进站", "不加油能完赛吗", "这圈要不要进站", "加十升油吗"):
+            with self.subTest(q=q):
+                self._ask(a, q)
+                self.assertEqual(sdk.calls, [])
+
     def test_fuel_command_passes_litres(self):
         sdk = FakeSdk(flags=0x10)
         a = self._assistant(sdk=sdk)

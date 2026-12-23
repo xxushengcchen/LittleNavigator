@@ -174,7 +174,8 @@
     var connected = !!(st.telemetry && st.telemetry.connected);
     var aiReady = ai.enabled && ai.configured && ai.breaker !== "open" && ai.breaker !== "probing";
     var step = ptt.error ? "请先检查麦克风"
-      : !ai.enabled ? "开启 AI 工程师后可查询比赛数据"
+      : !ai.enabled && !connected ? "连接 iRacing 后可直接问排名、油量、圈速和车况"
+      : !ai.enabled ? (ptt.running ? "按住说话键问「还剩多少油」" : "开启监听或用文字试问「还剩多少油」")
       : !ai.configured ? "请补全 AI 接口、模型和密钥"
       : ai.breaker === "open" ? "AI 暂停服务，请测试连接或 30 秒后重试"
       : ai.breaker === "probing" ? "AI 正在重试连接，请稍候"
@@ -183,10 +184,11 @@
       : "按住说话键，松开后发送";
     setText("[data-dashboard-subtitle]", hasAnswer ? step :
       st.sim ? "当前使用模拟数据，进站操作已禁用。" :
+      !aiReady ? "无需开启 AI，可直接问排名、车况、油量和前后车差距。" :
       connected ? "已连接 iRacing，可查看比赛快照和进站服务。" : "可先检查语音输入、播报与 AI 设置。");
     setText("[data-ptt-guide]", ptt.error ? "语音输入出错" : !ptt.running ? "监听已暂停" :
-      !aiReady ? "AI 问答当前不可用" : !connected ? "等待比赛数据" :
-      !tts.ready || !st.config.playback?.enabled ? "松开后在界面查看回答" : "松开后由 AI 回答并播报");
+      !connected ? "等待比赛数据" :
+      !tts.ready || !st.config.playback?.enabled ? "松开后在界面查看回答" : "松开后播报回答");
 
     $("[data-answer-status]").hidden = !hasAnswer;
     $("[data-answer-meta]").hidden = !hasAnswer;
@@ -298,8 +300,10 @@
       setText(".ira-q", "“" + (rec.q || tr.text || "") + "”", ans);
       setText(".ira-a", a, ans);
       var stateEl = $("[data-answer-status]");
-      stateEl.textContent = rec.trace && rec.ok == null ? "仅预检" : rec.ok ? (rec.kind === "operation" ? "操作已完成" : "已回应") : "未能完成";
-      stateEl.dataset.tone = rec.trace && rec.ok == null ? "neutral" : rec.ok ? "good" : "bad";
+      var status = rec.local_status || rec.fuel_status;
+      var localHint = status === "clarify" ? "请确认问法" : status === "unavailable" ? "数据不足" : "";
+      stateEl.textContent = rec.trace && rec.ok == null ? "仅预检" : localHint || (rec.ok ? (rec.kind === "operation" ? "操作已完成" : "已回应") : "未能完成");
+      stateEl.dataset.tone = (rec.trace && rec.ok == null) || localHint ? "neutral" : rec.ok ? "good" : "bad";
       var path = rec.trace && rec.ok == null ? layerLabel(tr.route)
         : rec.kind === "operation" ? "进站控制"
         : rec.ai_source === "model" ? "AI 工程师"
@@ -361,6 +365,10 @@
 
   /* ---------- 问答记录 ---------- */
   var LAYER_LABELS = {
+    local_fuel: "本地燃油问答",
+    local_lap: "本地圈速问答",
+    local_neighbor: "本地前后车问答",
+    local_info: "本地比赛问答",
     ai: "AI 工程师",
     ai_model: "AI 工程师",
     ai_learn: "学习库",
@@ -378,6 +386,9 @@
   function layerLabel(code) {
     if (!code) return "AI 工程师";
     return LAYER_LABELS[code] || "其他";
+  }
+  function isLocalAnswer(route) {
+    return route === "local_fuel" || route === "local_lap" || route === "local_neighbor" || route === "local_info";
   }
 
   var logFilter = "all";
@@ -454,7 +465,7 @@
         '<span class="ira-meta">按住说话键问一句，或前往「文字试问」测试整条链路。</span></div>';
     } else {
       host.innerHTML = rows.map(function (r) {
-        var cls = (r.path === "ai_model" || r.path === "ai_learn") ? "l1"
+        var cls = (r.path === "ai_model" || r.path === "ai_learn" || isLocalAnswer(r.path)) ? "l1"
           : (r.path === "car_control" ? "l2" : "l3");
         return '<details class="ira-log-entry" data-logrow data-path="' + esc(r.path) + '"><summary class="ira-logrow">' +
           '<span class="ira-logtime ira-num">' + esc(r.time) + "</span>" +
@@ -488,7 +499,9 @@
     var s1 = $("[data-dbg-l1-state]", rows[0]), d1 = $("[data-dbg-l1-detail]", rows[0]);
     s1.textContent = pre.label || "—";
     s1.setAttribute("data-state", pre.state || "skip");
-    d1.textContent = pre.detail || "";
+    var score = Number.isFinite(tr.local_confidence) && Number.isFinite(tr.local_threshold)
+      ? "本地匹配 " + tr.local_confidence + " 分，门槛 " + tr.local_threshold + " 分。" : "";
+    d1.textContent = score + (pre.detail || "");
 
     var s2 = $("[data-dbg-l2-state]", rows[1]), d2 = $("[data-dbg-l2-detail]", rows[1]);
     s2.textContent = aiC.label || "—";
@@ -504,8 +517,8 @@
     if (tr.route === "car_control") {
       badgeEl.textContent = "进站控制 · " + ((tr.cc_action || {}).kind || "");
       badgeEl.className = "ira-badge l2";
-    } else if (tr.route === "ai") {
-      badgeEl.textContent = "AI 工程师问答";
+    } else if (tr.route === "ai" || isLocalAnswer(tr.route)) {
+      badgeEl.textContent = tr.route === "ai" ? "AI 工程师问答" : layerLabel(tr.route);
       badgeEl.className = "ira-badge l1";
     } else {
       badgeEl.textContent = pre.label || "安全边界拦截";
@@ -517,11 +530,14 @@
     var S = tr.snapshot || {};
     var picks = [
       ["连接", S.connected ? "已连接（" + S.source + "）" : "未连接"],
-      ["油量", S.fuel_level == null ? "—" : fmt(S.fuel_level, " L", 1) + " · 够跑 " + fmt(S.laps_of_fuel, " 圈", 1)],
+      ["油量", S.fuel_level == null ? "—" : fmt(S.fuel_level, " L", 1) +
+        (S.laps_of_fuel == null ? "" : " · 预计可跑 " + fmt(S.laps_of_fuel, " 圈", 1))],
+      ["每圈油耗", fmt(S.fuel_per_lap, " L", 2)],
       ["名次", S.position == null ? "—" : "P" + S.position],
       ["圈数", "第 " + (S.lap ?? "—") + " 圈 · 剩 " + (S.laps_remain ?? "—") + " 圈"],
       ["上圈 / 最佳", fmt(S.lap_last, " s", 3) + " / " + fmt(S.lap_best, " s", 3)],
-      ["后车差距", fmt(S.gap_behind_s, " s", 1)],
+      [S.gap_estimated ? "前车差距（估算）" : "前车差距", fmt(S.gap_ahead_s, " s", 2)],
+      [S.gap_estimated ? "后车差距（估算）" : "后车差距", fmt(S.gap_behind_s, " s", 2)],
       ["赛道", trackWetness(S) + " · " + flagCn(S.flags)],
       ["事故点", S.incident_count ?? "—"]
     ];
@@ -535,7 +551,10 @@
       var answerText = pb.ai_text || pb.text || pb.reason || "无返回文本";
       ansBox.hidden = false;
       ansBox.textContent = answerText;
-      if (pb.ok === false) {
+      var status = pb.local_status || pb.fuel_status;
+      if (status === "clarify" || status === "unavailable") {
+        setText("[data-dbg-note]", status === "clarify" ? "请补充问题再试。" : "没有足够数据给出结论。", panel);
+      } else if (pb.ok === false) {
         setText("[data-dbg-note]", "未完成：" + (pb.reason || "后端未说明原因"), panel);
       } else {
         var extra = pb.ai_latency_ms != null ? "（耗时 " + pb.ai_latency_ms + " ms）" : "";
@@ -561,7 +580,12 @@
       return;
     }
     audition.disabled = false;
-    audition.textContent = pit ? "执行并播报（更改进站设置）" : "发送并播报";
+    var actionLabel = tr.route === "ai_unconfigured"
+      ? (ttsC.state === "hit" ? "试听本地拒答" : "查看本地拒答")
+      : isLocalAnswer(tr.route)
+      ? (ttsC.state === "hit" && window.__state?.config?.playback?.enabled ? "本地回答并播报" : "获取本地回答")
+      : "发送并播报";
+    audition.textContent = pit ? "执行并播报（更改进站设置）" : actionLabel;
     audition.onclick = async function () {
       var input = $("#ira-q");
       var request = previewRequest;
@@ -584,7 +608,7 @@
         executionInFlight = false;
         if (!pit && previewAt === previewGeneration && request === previewRequest) {
           audition.disabled = false;
-          audition.textContent = "发送并播报";
+          audition.textContent = actionLabel;
         }
       }
     };
@@ -681,6 +705,10 @@
     var maxB = Math.max(1, Math.max.apply(null, buckets));
     var totalLayers = Object.keys(s.layers || {}).reduce(function (a, k) { return a + s.layers[k]; }, 0) || 1;
     var cls = {
+      local_fuel: "var(--status-ok)",
+      local_lap: "color-mix(in srgb, var(--status-ok) 65%, var(--ground))",
+      local_neighbor: "color-mix(in srgb, var(--status-ok) 35%, var(--ground))",
+      local_info: "color-mix(in srgb, var(--status-ok) 55%, var(--ink))",
       ai_model: "var(--stack-ai)",
       ai_learn: "var(--stack-radio)",
       car_control: "var(--stack-pit)",
@@ -699,7 +727,7 @@
       grid.innerHTML =
         statCard("提问总数", s.total || 0, "最近 1000 条记录") +
         statCard("平均响应", avg == null ? "—" : (avg < 1000 ? avg + " ms" : (avg / 1000).toFixed(2) + " s"),
-                 avg == null ? "还没有成功问答" : "含模型推理与校验") +
+                 avg == null ? "暂无耗时数据" : "仅统计有耗时记录的成功回应") +
         statCard("完成率", okRate, "有效回答与进站执行占比") +
         statCard("未成功", s.miss || 0, "拦截、未配置或超时");
     }
@@ -1148,7 +1176,7 @@
         field("语音 API Key", '<input class="ira-input" id="ira-tts-key" type="password" autocomplete="off" placeholder="' + (!changedAdapter && ttsCfg.api_key_set && !pendingDrafts["ira-tts-url"] ? "已配置，留空不修改" : "粘贴服务 API Key") + '">', "与大模型密钥独立，修改服务地址会清空密钥草稿") +
         "</div>";
     } else {
-      engineFields = '<p class="ira-hint">关闭语音播报后，AI 工程师的回答与进站反馈仍会实时显示在控制台和游戏内 Overlay 中。</p>';
+      engineFields = '<p class="ira-hint">关闭语音播报后，回答与进站反馈仍会实时显示在控制台和游戏内 Overlay 中。</p>';
     }
 
     var volPct = Math.round((pb.volume == null ? 1 : pb.volume) * 100);
@@ -1187,7 +1215,7 @@
       '  <div class="ira-flow" role="group" aria-label="语音处理链路">' +
       '    <span class="ira-node hot">PTT 按住</span><span class="ira-arrow">→</span>' +
       '    <span class="ira-node">SenseVoice 本地识别</span><span class="ira-arrow">→</span>' +
-      '    <span class="ira-node">AI 工程师 / 进站控制</span><span class="ira-arrow">→</span>' +
+      '    <span class="ira-node">本地问答 / AI 工程师 / 进站控制</span><span class="ira-arrow">→</span>' +
       '    <span class="ira-node">' + esc(flowTtsLabel) + '</span>' +
       (ttsSt.ready && pb.enabled !== false ?
         (radioFxOn ? '<span class="ira-arrow">→</span><span class="ira-node hot">Team Radio</span>' : "") +
@@ -1428,13 +1456,13 @@
       '<div class="ai-status-bar">' +
       '  <div class="ai-status-bar-left">' +
       '    <span class="ira-badge" id="ira-ai-status"></span>' +
-      '    <span class="ira-meta">全部赛场问答直达大模型结合实时遥测回答；安全红线与进站改车仍在本地严格拦截。</span>' +
+      '    <span class="ira-meta">本地可查排名、天气、车况、燃油、圈速和前后车。进站控制和安全检查也无需启用 AI 工程师。</span>' +
       '  </div>' +
       '  <button type="button" class="text-button" id="ira-go-tts">语音播报设置 ↗</button>' +
       '</div>' +
       '<h2>大模型接入</h2>' +
       '<div class="ira-form ai-form-grid">' +
-      field("启用 AI 工程师", '<select class="ira-select" id="ira-ai-on"><option value="0"' + (!a.enabled ? " selected" : "") + '>关闭</option><option value="1"' + (a.enabled ? " selected" : "") + '>开启</option></select>', "开启后按住说话键提问即可由大模型结合遥测回答。") +
+      field("启用 AI 工程师", '<select class="ira-select" id="ira-ai-on"><option value="0"' + (!a.enabled ? " selected" : "") + '>关闭</option><option value="1"' + (a.enabled ? " selected" : "") + '>开启</option></select>', "开启后可由大模型结合遥测回答其他比赛问题。") +
       field("思考模式", '<select class="ira-select" id="ira-ai-thinking"><option value="off"' + (thinkingOff ? " selected" : "") + '>关闭 · 响应最快（推荐）</option><option value="low"' + (thinkingOff ? "" : " selected") + '>低思考强度</option></select>', "比赛中建议关闭思考，将延迟压到最低。") +
       field("服务预设", '<select class="ira-select" id="ira-ai-preset">' + aiPresetOptions(a.provider) + "</select>", "选择常用服务商自动填入地址，也可继续自定义。") +
       field("模型名", '<div class="ira-model-pick"><select class="ira-select" id="ira-ai-model-select" aria-label="已拉取的模型" hidden></select><input class="ira-input" id="ira-ai-model" aria-label="模型名（可手动填写）" value="' + esc(a.model || "") + '" placeholder="例如 deepseek-chat"><button class="ira-btn" type="button" id="ira-ai-models">拉取模型</button></div><span class="ira-model-out" id="ira-ai-models-out" role="status"></span>', "使用已保存的地址和密钥拉取，或直接手填模型名。") +

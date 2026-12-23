@@ -181,7 +181,7 @@ class AiPipeline:
                               else "off")
 
         self.client: LlmClient | None = None
-        if ai.get("base_url") and ai.get("api_key"):
+        if all(isinstance(ai.get(k), str) and ai[k].strip() for k in ("base_url", "api_key", "model")):
             self.client = LlmClient(
                 ai.get("base_url", ""), ai.get("api_key", ""),
                 ai.get("model", ""),
@@ -234,7 +234,7 @@ class AiPipeline:
     # ------------------------------------------------------------------
     def handle(self, question: str, snap, kind: QueryKind, laps: list[dict],
                rule_ok: bool = False, intent: str | None = None,
-               cancelled=None, skip_start_beep: bool = False) -> AiResult:
+               cancelled=None, skip_start_beep: bool = False, skip_learn: bool = False) -> AiResult:
         """走完整条链。任何失败都返回 ok=False，不抛异常给引擎。
 
         ``cancelled``（审计 A12）：可选的取消探针。AI 被关闭/切换后，在途请求
@@ -318,7 +318,7 @@ class AiPipeline:
             return done(AiResult(reason="当前档位不接管这类问题"))
 
         # 1) 学习库优先：模板能用当下数值重算，比固定答案可靠
-        learned = self._from_learn(question, snap, laps, kind)
+        learned = None if skip_learn else self._from_learn(question, snap, laps, kind)
         if learned is not None:
             return speak(learned)
 

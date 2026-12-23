@@ -15,16 +15,16 @@
 ## 哪些数据需要保护
 
 - **凭据**。界面输入的密钥只在当前进程生效。可用 `LITTLE_NAVIGATOR_AI_KEY` 和 `LITTLE_NAVIGATOR_TTS_KEY` 分别提供问答与云端播报密钥。环境变量可被继承它的进程读取。切换服务商或自定义地址时重新核对去向。请勿把密钥写入 `config.yaml`、`config.local.yaml`、命令行示例或截图。详见[接口配置](docs/guide/api-setup.md)。
-- **语音和比赛信息**。本地 SenseVoice 识别和 ZipVoice 合成在电脑上运行。“试录转写 2 秒”只做本地测试。启用在线问答后，服务端会收到提问文字和相关比赛上下文。使用云端语音时，待播报文字也会发给对应服务。
+- **语音和比赛信息**。本地 SenseVoice 识别和 ZipVoice 合成在电脑上运行。“试录转写 2 秒”只做本地测试。本地命中的常用问答不调用大模型。低分问题转交在线模型时，服务端会收到提问文字和相关比赛上下文。使用云端语音时，待播报文字也会发给对应服务。
 - **诊断资料**。安装版用户数据默认在 `%LOCALAPPDATA%\LittleNavigator`。日志、学习库、诊断导出和截图可能包含提问、回复、用户路径或设备信息。分享前逐项检查，只截取必要的脱敏片段。
 - **桌面服务**。桌面程序在本机回环地址提供界面。请勿将它通过反向代理或端口映射暴露到公网。部署官网请使用[静态网站目录](website/README.md)。
 
 ## 安装前核对文件
 
-v1.9.5 的安装程序未做代码签名，Windows 可能显示“未知发布者”。从[官方发布页](https://github.com/xxushengcchen/LittleNavigator/releases/latest)下载同一版本的安装文件与 `SHA256SUMS.txt`。在下载目录打开 PowerShell，以 v1.9.5 为例运行以下命令。其他版本请替换文件名。
+v2.0.0 的安装程序未做代码签名，Windows 可能显示“未知发布者”。从[官方发布页](https://github.com/xxushengcchen/LittleNavigator/releases/latest)下载同一版本的安装文件与 `SHA256SUMS.txt`。在下载目录打开 PowerShell，以 v2.0.0 为例运行以下命令。其他版本请替换文件名。
 
 ```powershell
-(Get-FileHash -LiteralPath .\LittleNavigator-1.9.5-Setup-x64.exe -Algorithm SHA256).Hash
+(Get-FileHash -LiteralPath .\LittleNavigator-2.0.0-Setup-x64.exe -Algorithm SHA256).Hash
 Get-Content -LiteralPath .\SHA256SUMS.txt
 ```
 

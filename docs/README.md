@@ -1,6 +1,6 @@
 # 小小领航员文档
 
-第一次使用，请打开 **[从下载安装到第一次上赛道](guide/user-guide.md)**。按顺序跟着做，先确认麦克风能识别、耳机能播放，再配置 AI 工程师，在练习赛中完成第一次问答。
+第一次使用，请打开 **[从下载安装到第一次上赛道](guide/user-guide.md)**。按顺序跟着做，先确认麦克风能识别、耳机能播放，再在练习赛中完成第一次本地问答。
 
 [仓库首页](../README.md) · [下载 Windows 安装版](https://github.com/xxushengcchen/LittleNavigator/releases/latest) · [版本更新记录](../RELEASE_NOTES.md)
 
@@ -9,13 +9,14 @@
 | 我现在想做什么 | 打开哪一篇 |
 | --- | --- |
 | 选安装包、设说话键、开始问答、排查没声音或听不懂 | [完整使用指南](guide/user-guide.md) |
-| 从旧版升级，确认设置和进站读数 | [v1.9.5 更新与赛前检查](guide/v1.9.5-update.md) |
+| 不接模型，练习查油量、圈速和邻车 | [v2.0.0 离线问答练习](guide/v2.0.0-offline-qa.md) |
+| 从旧版升级，确认设置和进站读数 | [升级与备份](guide/user-guide.md#13-退出更新和卸载) · [赛前核对单](guide/user-guide.md#赛前核对单) |
 | 试听并切换两款本地中文播报音色 | [naidou 与 naiwa 对比试听](guide/v1.9.0-local-voices.md) |
 | 配置问答模型或云端语音，处理连接失败 | [API 接入与排错](guide/api-setup.md) |
 | 找能直接照着问的例句，了解遥测缺失和进站操作限制 | [能问什么、能做什么](guide/capabilities-and-limits.md) |
 | 只让 iRacing 的内置 Spotter 说中文 | [单独安装中文 Spotter 语音包](guide/spotter-install.md) |
 
-本地试录和离线试听无需密钥。赛场问答需要启用 AI 工程师并接入模型。只装 Spotter 语音包时，播报由游戏事件触发。
+本地试录、离线试听和常用赛场问答无需密钥。需要模型补充分析时再接入 AI 工程师。只装 Spotter 语音包时，播报由游戏事件触发。
 
 ## 开发与维护
 
@@ -33,6 +34,7 @@
 
 | 版本系列 | 逐版发布说明，按新到旧排列 |
 | --- | --- |
+| v2.0 | [v2.0.0](releases/v2.0.0.md) |
 | v1.9 | [v1.9.5](releases/v1.9.5.md) · [v1.9.0](releases/v1.9.0.md) |
 | v1.7 | [v1.7.0](releases/v1.7.0.md) |
 | v1.6 | [v1.6.7](releases/v1.6.7.md) · [v1.6.6](releases/v1.6.6.md) · [v1.6.5](releases/v1.6.5.md) · [v1.6.4](releases/v1.6.4.md) · [v1.6.3](releases/v1.6.3.md) · [v1.6.2](releases/v1.6.2.md) · [v1.6.1](releases/v1.6.1.md) · [v1.6.0](releases/v1.6.0.md) |

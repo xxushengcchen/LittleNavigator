@@ -25,6 +25,13 @@ async function run(browser) {
   const page = await browser.newPage({ viewport: { width: 900, height: 650 }, serviceWorkers: "block" });
   page.setDefaultTimeout(5500);
   const errors = [], writes = [], samples = [], tests = [], executions = [];
+  const fuel = { q: "还剩多少油", text: "还剩 18.4 升油。", layer: "local_fuel", kind: "known", ok: true };
+  const lap = { q: "我上一圈多少", text: "上一圈 1 分 23 秒 512。", layer: "local_lap", kind: "known", ok: true, local_status: "answered" };
+  const neighbor = { q: "前车离我多远", text: "前车估计领先 1.23 秒。", layer: "local_neighbor", kind: "known", ok: true, local_status: "answered" };
+  const waiting = { ...neighbor, q: "后车在追近吗", text: "后车样本不足，稍后再问。", ok: false, local_status: "unavailable" };
+  const info = { q: "我现在排第几", text: "你现在排在全场第4名。", layer: "local_info", kind: "known", ok: true, local_status: "answered" };
+  const answers = [fuel, lap, neighbor, info, waiting];
+  const localRequests = [];
   let disconnected = false, allowPit = false;
   const updateChecks = [];
   let updateResult = { ok: true, current: "1.9.5", latest: "1.10.0", available: true };
@@ -48,6 +55,8 @@ async function run(browser) {
       case "/api/devices": return send({ inputs: [], outputs: [], audio_error: "PortAudio 暂不可用" });
       case "/api/wheels": return send({ error: "方向盘连接失败" }, 500);
       case "/api/ai/review": return send({ rows: [] });
+      case "/api/log": return send({ qa: answers, miss: [waiting], console: [] });
+      case "/api/stats": return send({ total: 5, miss: 1, layers: { local_fuel: 1, local_lap: 1, local_neighbor: 2, local_info: 1 } });
       case "/api/ptt/simulate":
         samples.push(body);
         return send({ running: false, level: 42, text: body.level_only ? "" : "清空进站" });
@@ -68,11 +77,20 @@ async function run(browser) {
         if (patch.asr?.num_threads === 7) return send({ ok: true, saved: true, error: "设备占用" });
         return send({ ok: true });
       }
-      case "/api/ask":
+      case "/api/ask": {
+        const local = answers.find(item => body.text === item.q);
+        if (local) {
+          localRequests.push(body);
+          return send({ text: body.text, route: local.layer, kind: local.kind,
+            precheck: { state: "hit", detail: local.text }, ai_check: { state: "skip", label: "无需 AI" },
+            tts_check: { state: "hit" }, snapshot: { ...state.telemetry, gap_estimated: true, gap_ahead_s: 1.23, gap_behind_s: 0.92 },
+            playback: body.play ? local : null });
+        }
         if (body.play) executions.push(body);
         return send({ text: body.text, route: "car_control", can_execute: allowPit,
           precheck: { state: allowPit ? "hit" : "miss", detail: allowPit ? "已核对" : "进站控制已关闭" },
           snapshot: state.telemetry, playback: body.play ? { ok: true, text: "已确认" } : null });
+      }
       default: errors.push(pathname); return route.abort();
     }
   });
@@ -87,7 +105,8 @@ async function run(browser) {
   };
 
   await page.goto(site);
-  await text(".ira-a", "开启 AI 工程师");
+  await text(".ira-a", fuel.q);
+  await text("[data-dashboard-subtitle]", "无需开启 AI，可直接问排名、车况、油量和前后车差距");
   await page.click("#ira-about-open");
   assert.equal(updateChecks.length, 0);
   assert.equal(await at("#ira-update-link").isVisible(), false);
@@ -124,6 +143,45 @@ async function run(browser) {
   assert.equal(await at("#ira-theme").inputValue(), "light");
   assert.equal(await at("[data-setup-actions] [data-go=ai]").isVisible(), true);
   assert.equal(await at("[data-setup-actions] [data-go=tts]").isVisible(), true);
+  await go("debug");
+  const localLabels = { local_fuel: "本地燃油问答", local_lap: "本地圈速问答", local_neighbor: "本地前后车问答", local_info: "本地比赛问答" };
+  for (const row of answers) {
+    const start = localRequests.length;
+    await page.click('[data-q="' + row.q + '"]');
+    await text("[data-dbg-l1-detail]", row.text);
+    await text("[data-dbg-intent]", localLabels[row.layer]);
+    assert.equal(await at("[data-dbg-l2-state]").getAttribute("data-state"), "skip");
+    assert.deepEqual(localRequests.slice(start), [{ text: row.q, play: false }]);
+    await text("[data-audition]", "本地回答并播报");
+    await page.click("[data-audition]");
+    await text("[data-dbg-answer]", row.text);
+    assert.deepEqual(localRequests[start + 1], { text: row.q, play: true });
+    await text("[data-audition]", "本地回答并播报");
+  }
+  await text("[data-dbg-note]", "没有足够数据");
+  await text("[data-dbg-tele]", "前车差距（估算）1.23 s");
+  await text("[data-dbg-tele]", "后车差距（估算）0.92 s");
+  await page.click("#ira-panel-debug summary");
+  for (const q of ["每圈油耗多少", "油够完赛吗", "需要省油吗", "帮我取消换胎"]) {
+    assert.equal(await at('[data-q="' + q + '"]').isVisible(), true);
+  }
+  await page.click("#ira-panel-debug summary");
+  await go("log");
+  for (const [route, label] of Object.entries(localLabels)) await text("[data-path=" + route + "]", label);
+  await go("stats");
+  await text(".ira-legend", "本地燃油问答 20%");
+  await text(".ira-legend", "本地圈速问答 20%");
+  await text(".ira-legend", "本地前后车问答 40%");
+  await text(".ira-legend", "本地比赛问答 20%");
+  await go("dash");
+  state.last = waiting;
+  await refresh();
+  await text("[data-answer-status]", "数据不足");
+  state.last = { ...lap, ok: false, local_status: "clarify", text: "请确认要问的圈次。" };
+  await refresh();
+  await text("[data-answer-status]", "请确认问法");
+  state.last = null;
+  console.log("PASS local fuel, lap and neighbor previews, answers, history and statistics with AI disabled");
   state.ai.enabled = true;
   await refresh();
   await text(".ira-a", "密钥");
@@ -155,7 +213,7 @@ async function run(browser) {
   state.telemetry.declared_wet = true;
   await refresh();
   await text("[data-track-state]", "湿地");
-  for (const [route, label] of [["safety", "安全边界"], ["car_control", "进站控制"], ["ai", "AI 工程师"]]) {
+  for (const [route, label] of [["safety", "安全边界"], ["car_control", "进站控制"], ["ai", "AI 工程师"], ...Object.entries(localLabels)]) {
     state.last = { q: "测试预检", trace: { route } };
     await refresh();
     await text("[data-answer-status]", "仅预检");
