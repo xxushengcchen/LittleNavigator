@@ -2,6 +2,12 @@
 
 [完整使用指南](docs/guide/user-guide.md) · [文档目录](docs/README.md) · [下载最新正式版](https://github.com/xxushengcchen/LittleNavigator/releases/latest) · [历次许可变更](LICENSE-CHANGE.md)
 
+## 🔑 小小领航员 v2.0.2
+
+修复问答模型 API Key 在关闭程序后丢失的问题。升级后，在「AI 工程师」里重新输入一次密钥并点「保存模型设置」。同一 Windows 用户下次打开程序即可沿用。
+
+[完整说明](docs/releases/v2.0.2.md) · [保存和清除密钥](docs/guide/v2.0.2-ai-key.md) · [下载安装](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.0.2)
+
 ## 🪟 小小领航员 v2.0.1
 
 修复 Windows 主窗口只能从左上角拖动的问题。按住标题栏空白处即可移动窗口。本地音色在安装版中显示为 Estara 和 Vesperis，升级后沿用原来的选择。

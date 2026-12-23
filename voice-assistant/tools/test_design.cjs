@@ -231,35 +231,123 @@ async function softwareFlow(browser, theme) {
 async function websiteFlow(browser, theme) {
   const { page, context, errors } = await session(browser, site, [390,844], theme, true);
   try {
+    await waitText(page, ".hero-copy > p", "完整体验需要接入大模型");
+    assert.equal(await page.locator(".hero-copy > p a").getAttribute("href"), "guide.html#06-接入-ai-工程师");
     for (const [key, answer] of [["sector","0.31"],["fuel","13 圈"],["pit","取消四轮换胎"],["radio","赛程过半"]]) {
       await page.locator("[data-scene=" + key + "]").click();
       await waitText(page, "#scene-answer", answer);
+      if (key === "sector") await waitText(page, "#scene-route", "需接入大模型");
     }
+    await page.locator("#try-followup").click();
+    assert.equal(await page.evaluate(() => document.activeElement.id), "scene-followup");
+    assert.equal(await page.locator("[data-scene=position]").getAttribute("aria-pressed"), "true");
+    await waitText(page, "#scene-question", "我在全场排第几");
+    const followup = page.locator("#scene-followup");
+    await followup.click();
+    await waitText(page, "#scene-question", "那组里呢");
+    await waitText(page, "#scene-answer", "组内");
+    await waitText(page, "#scene-value", "P3");
+    await followup.press("Enter");
+    await waitText(page, "#scene-value", "P4");
+    await page.locator("[data-scene=lap]").click();
+    await waitText(page, "#scene-question", "前车上一圈多少");
+    await followup.click();
+    await waitText(page, "#scene-question", "那后车呢");
+    await waitText(page, "#scene-answer", "后车上一圈");
+    await scan(page, "website-followup-" + theme);
+    await page.locator("[data-scene=fuel]").click();
+    await waitText(page, "#scene-question", "还剩多少油，够跑几圈");
+    assert.ok(await followup.isHidden());
+    assert.equal(await page.locator('[data-scene][aria-pressed="true"]').getAttribute("data-scene"), "fuel");
+
     await page.locator("#site-menu").click();
     await scan(page, "website-menu-" + theme);
     await page.locator("#site-nav-dialog [href='#download']").click();
     assert.equal(await page.evaluate(() => document.activeElement.id), "download");
+    const { version } = require("../../package.json");
+    const release = `https://github.com/xxushengcchen/LittleNavigator/releases/download/v${version}`;
+    const installer = `LittleNavigator-${version}-Setup-x64.exe`;
+    async function checkDownloadLinks(section) {
+      for (const file of [installer, "SHA256SUMS.txt"]) {
+        await page.locator(`${section} a[href="${release}/${file}"]`).first().waitFor();
+      }
+      assert.equal(await page.locator('a[href*="kdocs.cn"]').count(), 0);
+    }
+    const current = "v" + version;
+    const notes = "#" + current.replaceAll(".", "-");
+    assert.ok((await page.title()).includes(current));
+    for (const selector of [".desktop-download", "#site-nav-dialog a[href='#download']", ".hero-version a", "#download h3"]) {
+      assert.ok((await page.locator(selector).textContent()).includes(current), selector);
+    }
+    assert.equal(await page.locator(".hero-version a").getAttribute("href"), "guide.html" + notes);
+    assert.equal(await page.locator(".release-notes article a").first().getAttribute("href"), "guide.html" + notes);
+    for (const voice of ["Estara", "Vesperis"]) await waitText(page, "#radio", voice);
+    await checkDownloadLinks("#download");
+    const command = await page.locator("#hash-command").textContent();
+    assert.ok(command.includes(installer));
     await page.locator("#copy-sha").click();
     await waitText(page, "#copy-status", "已复制");
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await page.locator("#hash-command").textContent());
-    await page.locator("[data-audio=dry]").click();
-    const wave = page.locator(".site-wave i").nth(1);
-    assert.ok((await wave.boundingBox()).height > 1);
-    const dry = await wave.evaluate(element => getComputedStyle(element).transform);
+    const player = page.locator("#radio-demo audio");
+    assert.equal(await player.getAttribute("src"), null);
+    async function checkSample(voice, effect = "") {
+      await page.waitForFunction(file => {
+        const audio = document.querySelector("#radio-demo audio");
+        return audio.currentSrc.endsWith("/" + file) && !audio.paused && audio.currentTime > 0;
+      }, voice + effect + ".wav");
+      await page.locator("[data-voice=" + voice + "][data-playing] .heard").first().waitFor();
+      assert.equal(await page.locator("[data-voice][data-playing]").count(), 1);
+      const seconds = await page.locator("[data-voice=" + voice + "] .meta").textContent();
+      assert.equal(seconds, await player.evaluate(el => el.duration.toFixed(1) + " s"));
+    }
+    const estara = page.locator("[data-voice=estara]");
+    const vesperis = page.locator("[data-voice=vesperis]");
+    await estara.press("Enter");
+    await checkSample("estara");
+    await estara.press("Space");
+    assert.equal(await player.evaluate(el => el.paused), true);
+    await vesperis.click();
+    await checkSample("vesperis");
     await page.locator("[data-audio=radio]").click();
-    assert.notEqual(await wave.evaluate(element => getComputedStyle(element).transform), dry);
+    await checkSample("vesperis", "-radio");
+    await estara.click();
+    await checkSample("estara", "-radio");
+    await page.waitForFunction(() => document.querySelector("#radio-demo audio").ended);
+    assert.equal(await page.locator("[data-playing], .site-wave .heard").count(), 0);
+    await page.locator("[data-audio=dry]").click();
+    assert.equal(await player.evaluate(el => el.paused), true);
     await page.locator(".faq summary").first().click();
     await page.locator(".faq details[open] p").waitFor();
     await page.locator(".faq summary").nth(1).click();
     assert.equal(await page.locator(".faq details[open]").count(), 1);
-    await page.locator("#site-theme").selectOption(theme === "light" ? "dark" : "light");
+    const opposite = theme === "light" ? "dark" : "light";
+    async function checkTheme(button, expected) {
+      assert.equal(await page.locator("html").getAttribute("data-theme"), expected);
+      assert.equal(await button.getAttribute("aria-label"), expected === "light" ? "切换到夜间模式" : "切换到日间模式");
+    }
+    const siteTheme = page.locator("button#site-theme");
+    await checkTheme(siteTheme, theme);
+    await siteTheme.click();
+    await checkTheme(siteTheme, opposite);
     for (const logo of await page.locator("[data-logo-dark]").all()) {
       assert.equal((await logo.getAttribute("src")).endsWith("-dark.png"), theme === "light");
     }
+    const preview = page.locator(".preflight img");
+    await preview.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => document.querySelector(".preflight img").naturalWidth > 0);
     await page.locator(".release-notes a[href='guide.html']").click();
     await page.locator("#versions").waitFor();
+    await waitText(page, notes, current);
+    await page.locator("#移动主窗口").waitFor();
+    await page.locator('[id="06-接入-ai-工程师"]').waitFor();
+    await page.locator('article a[href="index.html#radio"]').waitFor();
+    await checkDownloadLinks("article");
+    assert.equal((await page.locator("article pre code").first().textContent()).split("\n")[0].trim(), command);
     await scan(page, "website-guide-" + theme);
-    assert.equal(await page.locator("#theme").inputValue(), theme === "light" ? "dark" : "light");
+    const guideTheme = page.locator("button#theme");
+    await checkTheme(guideTheme, opposite);
+    await guideTheme.press("Enter");
+    await checkTheme(guideTheme, theme);
     const contents = page.locator(".contents");
     assert.equal(await contents.evaluate(el => el.open), false);
     await contents.locator("summary").click();
@@ -299,10 +387,17 @@ function verifyStaticAssets() {
   const root = path.resolve(__dirname, "../..");
   const appStatic = path.join(root, "voice-assistant/app/static");
   const website = path.join(root, "website");
+  for (const file of fs.readdirSync(website, { recursive: true })) {
+    assert.doesNotMatch(file, /奶娃|奶豆|naiwa|naidou/i);
+    if (/\.(html|js|css|md)$/i.test(file)) {
+      assert.doesNotMatch(fs.readFileSync(path.join(website, file), "utf8"), /奶娃|奶豆|naiwa|naidou/i, file);
+    }
+  }
   const compare = (a, b) => assert.deepEqual(fs.readFileSync(a), fs.readFileSync(b), b);
   for (const [from, to] of [["tokens.css","styles/tokens.css"],["theme.js","scripts/theme.js"],["fonts.css","fonts.css"]]) {
     compare(path.join(appStatic, from), path.join(website, to));
   }
+  compare(path.join(appStatic, "gt3-outline.png"), path.join(website, "assets/gt3-outline.png"));
   for (const name of ["avatar.png","icon-source.png","icon.ico"]) {
     compare(path.join(appStatic, name), path.join(website, "assets/logos", name));
   }

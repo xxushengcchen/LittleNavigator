@@ -856,6 +856,7 @@
     var ids = patch.car_control ? ["ira-cc-on", "ira-cc-verify"]
       : patch.ai && patch.ai.tts && Object.keys(patch.ai.tts).length === 1 && "radio_fx" in patch.ai.tts ? ["ira-tts-radiofx"]
       : patch.ai && patch.ai.tts ? ["ira-tts-local-voice", "ira-tts-threads", "ira-tts-speed", "ira-tts-modeldir", "ira-tts-steps", "ira-tts-promptwav", "ira-tts-prompttext", "ira-tts-speaker", "ira-tts-url", "ira-tts-key"]
+      : patch.ai?.api_key === "" ? ["ira-ai-key"]
       : patch.ai ? ["ira-ai-on", "ira-ai-preset", "ira-ai-url", "ira-ai-model", "ira-ai-key", "ira-ai-thinking"]
       : patch.overlay ? Object.keys(patch.overlay).map(function (key) { return "ira-ov-" + (key === "enabled" ? "on" : key); })
       : [];
@@ -1433,6 +1434,13 @@
       status.breaker === "open" ? "已熔断，可测试连接或 30 秒后重试" : "暂不可用";
   }
 
+  function aiKeyHint(a) {
+    if (a.api_key_unavailable) return "无法解密已保存的密钥。请使用原 Windows 账户，或重新输入密钥并保存。";
+    if (!a.api_key_persistent) return "输入的密钥仅在本次运行期间有效。也可设置环境变量 LITTLE_NAVIGATOR_AI_KEY。";
+    if (a.api_key_saved) return "已为本机当前 Windows 用户加密保存。留空不修改。";
+    return "保存时为本机当前 Windows 用户加密，重启后自动读取。也可设置环境变量 LITTLE_NAVIGATOR_AI_KEY。";
+  }
+
   function renderAiPanel(st) {
     var panel = $('[data-view-panel="ai"]');
     if (!panel) return;
@@ -1475,11 +1483,12 @@
       field("服务预设", '<select class="ira-select" id="ira-ai-preset">' + aiPresetOptions(a.provider) + "</select>", "选择常用服务商自动填入地址，也可继续自定义。") +
       field("模型名", '<div class="ira-model-pick"><select class="ira-select" id="ira-ai-model-select" aria-label="已拉取的模型" hidden></select><input class="ira-input" id="ira-ai-model" aria-label="模型名（可手动填写）" value="' + esc(a.model || "") + '" placeholder="例如 deepseek-chat"><button class="ira-btn" type="button" id="ira-ai-models">拉取模型</button></div><span class="ira-model-out" id="ira-ai-models-out" role="status"></span>', "使用已保存的地址和密钥拉取，或直接手填模型名。") +
       field("接口地址", '<input class="ira-input" id="ira-ai-url" value="' + esc(a.base_url || "") + '" placeholder="https://api.deepseek.com">', "兼容 OpenAI Chat Completions 协议。") +
-      field("API Key", '<input class="ira-input" id="ira-ai-key" type="password" autocomplete="off" placeholder="' + (a.api_key_set ? "已配置，留空不修改" : "粘贴你的 API Key") + '">', "仅在当前运行期间有效。也可通过环境变量 LITTLE_NAVIGATOR_AI_KEY 提供。") +
+      field("API Key", '<input class="ira-input" id="ira-ai-key" type="password" autocomplete="off">', aiKeyHint(a)) +
       '</div>' +
       '<div class="ira-row settings-actions">' +
       '  <button class="ira-btn ira-btn-primary" id="ira-ai-save" type="button">保存模型设置</button>' +
       '  <button class="ira-btn" id="ira-ai-test" type="button">测试连接</button>' +
+      (a.api_key_saved ? '<button class="ira-btn danger-button" id="ira-ai-key-clear" type="button">清除已保存的密钥</button>' : '') +
       '  <span class="ira-savehint" id="ira-ai-testout" role="status"></span>' +
       '</div>' +
       '<details class="settings-disclosure" id="ira-overlay-settings"><summary>游戏内 Overlay<span>在游戏画面上悬浮显示实时识别与回答</span></summary>' +
@@ -1536,9 +1545,14 @@
       draft.enabled !== !!saved.enabled || draft.thinking_mode !== (saved.thinking_mode || "off") || !!draft.api_key;
     button.disabled = changed || serviceLost;
     setText("#ira-ai-testout", changed ? "请先保存模型设置，再测试连接。" : "", panel);
-    if (draft.provider !== (saved.provider || "custom") || draft.base_url !== (saved.base_url || "").trim()) {
-      $("#ira-ai-key", panel).placeholder = "服务已更改，请重新输入密钥";
-    }
+    var serviceChanged = draft.provider !== (saved.provider || "custom") ||
+      draft.base_url.replace(/\/+$/, "") !== (saved.base_url || "").trim().replace(/\/+$/, "");
+    $("#ira-ai-key", panel).placeholder = serviceChanged ? "服务已更改，请重新输入密钥" :
+      saved.api_key_set ? "已配置，留空不修改" : "粘贴你的 API Key";
+    setText("#ira-ai-key-hint", serviceChanged && saved.api_key_saved
+      ? "保存新服务会清除原密钥。请核对服务商和接口地址，再填写新密钥。" : aiKeyHint(saved), panel);
+    var clear = $("#ira-ai-key-clear", panel);
+    if (clear) clear.hidden = serviceChanged || !!draft.api_key;
   }
 
   function bindAiPanel(panel, hint) {
@@ -1602,11 +1616,27 @@
         }
       });
     }
-    $("#ira-ai-save", panel).onclick = async function () {
-      this.disabled = true;
-      try { await save(aiPatchFromPanel(panel), hint, "AI 设置"); await loadSettings(); }
-      catch (e) { reportError(e); }
-      finally { this.disabled = false; }
+    var saveButton = $("#ira-ai-save", panel);
+    var clearButton = $("#ira-ai-key-clear", panel);
+    async function saveModel(patch) {
+      saveButton.disabled = true;
+      if (clearButton) clearButton.disabled = true;
+      try {
+        await save(patch, hint, "AI 设置");
+        if ("api_key" in patch.ai) bumpAiModelsGeneration();
+        await loadSettings();
+        if (patch.ai.api_key === "" && !hasPendingChanges(panel)) hint.textContent = "已清除本地密钥";
+      } catch (e) { reportError(e); }
+      finally {
+        saveButton.disabled = false;
+        if (clearButton) clearButton.disabled = false;
+        if (serviceLost) syncServiceControls();
+      }
+    }
+    saveButton.onclick = function () { return saveModel(aiPatchFromPanel(panel)); };
+    if (clearButton) clearButton.onclick = function () {
+      if (!confirm("清除本机保存的问答模型密钥？此操作不会撤销服务商的密钥。若已设置匹配的环境变量 LITTLE_NAVIGATOR_AI_KEY，重启后仍可生效。")) return;
+      return saveModel({ ai: { api_key: "" } });
     };
     $("#ira-ai-test", panel).onclick = async function () {
       refreshAiTest(panel);

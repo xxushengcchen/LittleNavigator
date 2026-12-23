@@ -1,6 +1,5 @@
 /* A quiet reading column with the same controls and typography as the desktop app. */
 .manual .wrap { max-width: 1110px; }
-.manual .site-theme select { width: auto; min-height: 44px; }
 .reader {
   display: grid;
   grid-template-columns: 238px minmax(0, 1fr);

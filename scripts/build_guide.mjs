@@ -10,6 +10,7 @@ const { version } = JSON.parse(read("package.json"));
 const markdown = read("docs/guide/user-guide.md");
 const repo = "https://github.com/xxushengcchen/LittleNavigator";
 const target = "website/guide.html";
+const voicePreview = '<p><a href="index.html#radio">试听 Estara 和 Vesperis 的原声与无线电效果</a></p>';
 const chapters = [];
 const aliases = { "01": "start", "07": "on-track", "10": "overlay" };
 const slug = title => title.toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu, "").replaceAll(" ", "-");
@@ -42,6 +43,7 @@ const guide = marked.parse(markdown)
   .replace(/<p><img src="\.\.\/\.\.\/website\/(assets\/guide\/[\w-]+\.png)" alt="([^"]+)"><\/p>/g, screenshot)
   .replace(/<li><input disabled="" type="checkbox"> (.+)<\/li>/g,
     '<li class="task"><label><input type="checkbox"> <span>$1</span></label></li>')
+  .replace("<!-- Voice preview -->", voicePreview)
   .replaceAll("<th>", '<th scope="col">');
 
 const page = read("scripts/guide-template.html")
@@ -62,6 +64,7 @@ if (!markdown.includes(`v${version}`) || !chapters.length || page.includes('src=
 function offline() {
   const images = new Map();
   return page
+    .replace(voicePreview, "")
     .replace("</html>", () => `<!--\n${read("website/LICENSE.txt")}\n-->\n</html>`)
     .replace('href="index.html"', `href="${repo}"`)
     .replace('href="LICENSE.txt"', `href="${repo}/blob/main/LICENSE"`)

@@ -12,6 +12,8 @@ from typing import Any
 
 import yaml
 
+from . import windows_credentials
+
 # 项目根目录 = src 的上一层（源码运行时）
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -124,8 +126,7 @@ DEFAULTS: dict[str, Any] = {
         "verify": True,        # 发送后回读 PitSvFlags 确认真的生效
     },
     # AI 比赛工程师（大模型理解语义 + 实时遥测回答 + 本地离线/云端 TTS 播报）。
-    # 密钥仅保留在当前进程，支持界面输入或环境变量。
-    # LITTLE_NAVIGATOR_AI_KEY。
+    # Windows 可为当前用户加密保存问答密钥，也可用 LITTLE_NAVIGATOR_AI_KEY。
     "ai": {
         "enabled": False,
         "thinking_mode": "off",        # off=关闭（默认最快）| low=最低思考强度
@@ -235,9 +236,23 @@ def load(path: str | pathlib.Path | None = None) -> dict:
     managed = path is None and installed_mode()
     if managed:
         migrate_user_data(data_dir())
+    overrides = {}
     if local.exists():
-        user = _merge(user, yaml.safe_load(local.read_text(encoding="utf-8")) or {})
+        overrides = yaml.safe_load(local.read_text(encoding="utf-8")) or {}
+        user = _merge(user, overrides)
     cfg = compose(user, path)
+    # Only the local override may supply a saved credential, never the shipped YAML.
+    local_ai = overrides.get("ai", {})
+    if "protected_key" in local_ai:
+        ai = cfg["ai"]
+        cfg["_ai_key_saved"] = True
+        try:
+            ai["api_key"] = windows_credentials.unprotect(
+                local_ai["protected_key"], _service_id(ai, "provider"))
+        except (ValueError, OSError):
+            # Never silently try another key after a profile or endpoint change.
+            ai["api_key"] = ""
+            cfg["_ai_key_unavailable"] = True
     cfg["_path"] = str(p)
     cfg["_root"] = str(p.parent)
     cfg["_local_path"] = str(local)
@@ -262,6 +277,10 @@ def compose(user: dict, path: str | pathlib.Path | None = None, *,
             read_env: bool = True) -> dict:
     """把用户层合成为一份完整配置并在返回前校验。"""
     cfg = _merge(DEFAULTS, without_api_keys(user))
+    if isinstance(cfg.get("ai"), dict):
+        cfg["ai"].pop("protected_key", None)
+    cfg.pop("_ai_key_saved", None)
+    cfg.pop("_ai_key_unavailable", None)
     managed = path is None and installed_mode()
     if managed:
         data = data_dir()
@@ -301,7 +320,7 @@ def _apply_ai_env(cfg: dict) -> None:
 
 
 def bind_session_keys(current: dict, candidate: dict, patch: dict, disk: dict) -> None:
-    """保存时只继承同服务会话值，包括空值。切换时固定环境密钥的原服务。"""
+    """只继承同服务密钥。仅显式输入的问答密钥可随本地配置原子保存。"""
     for kind, env_name in _CREDENTIAL_SCOPES:
         path = ("ai",) if kind == "provider" else ("ai", "tts")
         old, new, requested = current, candidate, patch
@@ -310,6 +329,20 @@ def bind_session_keys(current: dict, candidate: dict, patch: dict, disk: dict) -
         old_id = _service_id(old, kind)
         unchanged = old_id == _service_id(new, kind)
         new["api_key"] = requested.get("api_key", old["api_key"] if unchanged else "")
+        if kind == "provider":
+            if "api_key" in requested or not unchanged:
+                disk.get("ai", {}).pop("protected_key", None)
+                if windows_credentials.SUPPORTED and new["api_key"]:
+                    try:
+                        record = windows_credentials.protect(
+                            new["api_key"], _service_id(new, kind))
+                    except (ValueError, OSError):
+                        raise ValueError("Windows 无法加密问答密钥，设置未保存。请检查当前用户账户后重试。") from None
+                    disk.setdefault("ai", {})["protected_key"] = record
+            elif current.get("_ai_key_unavailable"):
+                candidate["_ai_key_unavailable"] = True
+            if "protected_key" in disk.get("ai", {}):
+                candidate["_ai_key_saved"] = True
         if not unchanged and os.environ.get(env_name) and "env_service" not in new:
             dest = disk
             for part in path:

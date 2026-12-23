@@ -6,6 +6,7 @@ objects are substitutes. No SDK, microphone, external API or user data is used.
 from __future__ import annotations
 
 import copy
+import json
 from pathlib import Path
 import threading
 from types import SimpleNamespace
@@ -16,6 +17,7 @@ import yaml
 
 from app.server import Service
 from src import config
+from src.engine import Assistant
 
 
 @pytest.fixture
@@ -107,7 +109,7 @@ def test_failed_replace_restores_previously_running_listener(service, monkeypatc
     assert list(local.parent.glob(local.name + ".*.tmp")) == []
 
 
-def test_session_keys_are_never_written_and_are_bound_to_provider(service):
+def test_plaintext_keys_are_never_written_and_are_bound_to_provider(service):
     key = "temporary-test-credential"
     patch = {"ai": {"api_key": key, "tts": {"adapter": "doubao", "api_key": key}}}
     assert service.configure(patch)["ok"]
@@ -123,3 +125,77 @@ def test_session_keys_are_never_written_and_are_bound_to_provider(service):
     assert not service.cfg["ai"]["api_key"]
     assert not service.cfg["ai"]["tts"]["api_key"]
     assert "api_key" not in local.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(not config.windows_credentials.SUPPORTED, reason="Windows DPAPI")
+def test_model_key_survives_restart_without_exposing_it(service, monkeypatch):
+    monkeypatch.delenv("LITTLE_NAVIGATOR_TTS_KEY", raising=False)
+    secret = "synthetic-model-value"
+    local = Path(service.cfg["_local_path"])
+    tts_key = "synthetic-voice-value"
+    service.configure({"ai": {"api_key": secret, "tts": {"api_key": tts_key}}})
+    service.configure({"ai": {"model": "another-model", "base_url": "https://saved.example/v1/"}})
+    service.configure({"playback": {"volume": 0.25}})
+    text = local.read_text(encoding="utf-8")
+    assert all(s not in text for s in (secret, tts_key, "synthetic-source-key", "api_key"))
+    record = yaml.safe_load(text)["ai"]["protected_key"]
+    restored = config.load(service.cfg_path)
+    assert restored["ai"]["api_key"] == secret  # explicit save takes priority over env
+    assert restored["ai"]["tts"]["api_key"] == ""
+    assert "protected_key" not in restored["ai"]
+    view = Assistant.ai_config_view(SimpleNamespace(cfg=restored))
+    assert view["api_key_set"] and view["api_key_saved"] and not view["api_key_unavailable"]
+    assert secret not in json.dumps(view) and record not in json.dumps(view)
+    service.configure({"ai": {"api_key": "replacement"}})
+    assert config.load(service.cfg_path)["ai"]["api_key"] == "replacement"
+    service.configure({"ai": {"api_key": ""}})
+    assert not service.cfg["ai"]["api_key"]
+    assert "protected_key" not in local.read_text(encoding="utf-8")
+    assert config.load(service.cfg_path)["ai"]["api_key"] == "synthetic-source-key"
+    monkeypatch.delenv("LITTLE_NAVIGATOR_AI_KEY")
+    assert config.load(service.cfg_path)["ai"]["api_key"] == ""
+
+
+@pytest.mark.skipif(not config.windows_credentials.SUPPORTED, reason="Windows DPAPI")
+@pytest.mark.parametrize("change", [{"provider": "other"}, {"base_url": "https://other.invalid"},
+                                    {"protected_key": "malformed!"}, {"protected_key": 3}])
+def test_changed_or_unreadable_key_never_falls_back_to_env(service, change):
+    secret = "synthetic-model-value"
+    service.configure({"ai": {"api_key": secret}})
+    local = Path(service.cfg["_local_path"])
+    data = yaml.safe_load(local.read_text(encoding="utf-8"))
+    data["ai"].update(change)
+    local.write_text(yaml.safe_dump(data), encoding="utf-8")
+    service.cfg = config.load(service.cfg_path)
+    assert not service.cfg["ai"]["api_key"]
+    assert service.cfg["_ai_key_unavailable"]
+    service.configure({"ui": {"theme": "dark"}})
+    assert service.cfg["_ai_key_unavailable"]
+    service.configure({"ai": {"api_key": "corrected"}})
+    assert not service.cfg.get("_ai_key_unavailable")
+    assert config.load(service.cfg_path)["ai"]["api_key"] == "corrected"
+
+
+def test_encryption_failure_does_not_commit_or_leak(service, monkeypatch):
+    service.configure({"ui": {"theme": "dark"}})
+    local = Path(service.cfg["_local_path"])
+    before = local.read_bytes()
+    assert b"protected_key" not in before
+    monkeypatch.setattr(config.windows_credentials, "SUPPORTED", True)
+    monkeypatch.setattr(config.windows_credentials, "protect", Mock(side_effect=OSError("fake-secret")))
+    with pytest.raises(ValueError, match="Windows") as exc:
+        service.configure({"ai": {"api_key": "fake-secret", "model": "new"}})
+    assert "fake-secret" not in str(exc.value)
+    assert local.read_bytes() == before
+    assert service.cfg["ai"]["api_key"] == "synthetic-source-key"
+    assert service.cfg["ai"]["model"] == "saved-model"
+
+
+def test_unsupported_platform_keeps_session_only(service, monkeypatch):
+    monkeypatch.setattr(config.windows_credentials, "SUPPORTED", False)
+    secret = "session-value"
+    service.configure({"ai": {"api_key": secret}})
+    assert service.cfg["ai"]["api_key"] == secret
+    assert "protected_key" not in Path(service.cfg["_local_path"]).read_text(encoding="utf-8")
+    monkeypatch.delenv("LITTLE_NAVIGATOR_AI_KEY")
+    assert not config.load(service.cfg_path)["ai"]["api_key"]

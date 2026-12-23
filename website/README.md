@@ -13,7 +13,7 @@ python -m http.server 8792 --bind 127.0.0.1 --directory website
 ## 更新使用指南
 
 1. 编辑 [docs/guide/user-guide.md](../docs/guide/user-guide.md)。正文、图片说明、步骤和排错信息统一从这里维护。一级标题用作页面标题，二级标题按「01 下载和校验」的格式进入目录。章节标题应当唯一，修改标题时同步检查其他文档中的锚点。
-2. 插图使用客户端原始 PNG，放到 [assets/guide](assets/guide)，正文使用相对路径。控制台、离线问答等截图使用 v2.0.0 安装包内的界面和模拟数据。v2.0.1 指南沿用这些截图，并说明图中版本号。语音播报页的截图已显示 Estara 和 Vesperis，与 v2.0.1 安装版一致。截图不得含密钥、真实日志或个人信息。
+2. 插图使用客户端原始 PNG，放到 [assets/guide](assets/guide)，正文使用相对路径。控制台、离线问答等截图使用 v2.0.0 安装包内的界面和模拟数据。v2.0.2 指南沿用这些截图，并说明图中版本号。首页和第 07 节的双项预检示例来自 v2.0.1 模拟模式，模型路径已脱敏为 `models/tts`。语音播报页的截图已显示 Estara 和 Vesperis，与 v2.0.1 安装版一致。截图不得含密钥、真实日志或个人信息。
 3. 页头、版本记录和页脚在 [guide-template.html](../scripts/guide-template.html)。[生成脚本](../scripts/build_guide.mjs) 使用开发依赖 Marked 转换仓库内的 Markdown。只构建已审阅的内容。保留 `#start`、`#on-track`、`#overlay`、`#versions` 与各版历史链接。
 4. 安装 Node.js 22 或更新版本，在仓库根目录运行下列命令。将修改后的原文、图片与生成的 `website/guide.html` 一起提交。直接修改生成页会在下次构建时丢失。
 
@@ -47,4 +47,6 @@ python scripts/check_readme_links.py
 - `styles/tokens.css`、`scripts/theme.js`、`fonts.css` 与 `voice-assistant/app/static/` 同名文件保持字节一致。修改后同步两处，便于独立部署与离线打包。
 - `fonts/` 与软件共用三套本地 WOFF2 字体和 OFL 许可。角色图标和赞助商 PNG 保留原始像素与比例，赞助商源文件来自仓库 `assets/readme/`。资源来源与许可见仓库 `ASSETS-LICENSE.md` 和 `THIRD_PARTY_NOTICES.md`。
 - `voice-assistant/tools/test_design.cjs` 会校验共用文件的字节一致性，并运行双主题浏览器检查。
-- 下载按钮指向官方最新 GitHub Release。指南提供指定版本的安装包与 `SHA256SUMS.txt` 链接，校验时请使用同一版本的附件。
+- 首页的 `assets/gt3-outline.png` 与客户端同名文件一致。首页问答使用预设的示例和模拟读数，不连接游戏，也不采集麦克风。
+- `assets/voices/` 提供 Estara 和 Vesperis 的 24 kHz 单声道 WAV 试听。原声由 v2.0.1 客户端本地 ZipVoice 按默认参数合成，使用「油量汇报」预设文本。无线电版由同一原声经 `apply_team_radio_wav` 处理。网页在点击试听后才加载音频。替换音频时同步更新播放器中的时长和波形数据（将每段录音均分为 48 段，按均方根振幅绘制）。
+- 首页和指南都链接到同一正式版的安装包与 `SHA256SUMS.txt`。更新时同步替换版本号、链接和 PowerShell 命令里的文件名。

@@ -15,7 +15,7 @@ py -3.12 -m venv .venv
 
 ## 2. 导入语音模型
 
-Git 仓库不含完整模型权重。先安装 [v2.0.1](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.0.1)，退出程序，再从**包含 `models` 子目录的程序安装目录**导入。下例使用默认的“仅为我安装”路径。为所有用户安装时通常改为 `"$env:ProgramFiles\LittleNavigator"`，自选目录请填实际路径。
+Git 仓库不含完整模型权重。先安装 [v2.0.2](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.0.2)，退出程序，再从**包含 `models` 子目录的程序安装目录**导入。下例使用默认的“仅为我安装”路径。为所有用户安装时通常改为 `"$env:ProgramFiles\LittleNavigator"`，自选目录请填实际路径。
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/import_runtime_assets.py --from "$env:LOCALAPPDATA\Programs\LittleNavigator"
@@ -67,7 +67,7 @@ Pop-Location
 | 便携版 | 可执行文件所在目录 |
 | 安装版，带 `installed-mode` 标记 | `%LOCALAPPDATA%\LittleNavigator`，可用绝对路径环境变量 `LITTLE_NAVIGATOR_DATA_DIR` 指定测试目录 |
 
-不要提交 `config.local.yaml`、`logs/`、`ai_learn/`、模型或生成音频。界面输入的密钥只在当前进程生效。需要自动化时分别配置 `LITTLE_NAVIGATOR_AI_KEY`、`LITTLE_NAVIGATOR_TTS_KEY`，不要将旧密钥写回 YAML。详见[接口配置](docs/guide/api-setup.md)和[安全策略](SECURITY.md)。
+不要提交 `config.local.yaml`、`logs/`、`ai_learn/`、模型或生成音频。Windows 下，程序用当前用户的 DPAPI 加密界面保存的问答密钥，云端语音密钥仅保留在内存中。自动化测试请隔离用户数据目录，使用虚构密钥。启动时，已保存的问答密钥优先于 `LITTLE_NAVIGATOR_AI_KEY`。云端语音可用 `LITTLE_NAVIGATOR_TTS_KEY`。详见[接口配置](docs/guide/api-setup.md)和[安全策略](SECURITY.md)。
 
 ## 4. 提交前检查
 
@@ -119,7 +119,7 @@ npm run docs:check
 .\.venv\Scripts\python.exe voice-assistant/packaging/build_dist.py
 ```
 
-**完整安装包**另需 Inno Setup 6 和微软官方 WebView2 安装组件。构建脚本会自行生成 `build/dist-v版本号/`，无需先构建便携目录。以下示例沿用 [v2.0.1 发布包](docs/releases/v2.0.1.md)使用的离线运行时。根据本机情况修改路径。
+**完整安装包**另需 Inno Setup 6 和微软官方 WebView2 安装组件。构建脚本会自行生成 `build/dist-v版本号/`，无需先构建便携目录。以下示例沿用 [v2.0.2 发布包](docs/releases/v2.0.2.md)使用的离线运行时。根据本机情况修改路径。
 
 ```powershell
 .\.venv\Scripts\python.exe voice-assistant/packaging/build_installer.py --compiler "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" --webview-installer "C:\Downloads\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"

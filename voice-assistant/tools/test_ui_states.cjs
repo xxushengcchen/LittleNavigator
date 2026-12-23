@@ -16,6 +16,7 @@ const state = {
     asr: { model: "sense-voice", num_threads: 4 }, playback: { device: 17, enabled: true },
     proactive_radio: { enabled: false }, ai: {
       enabled: false, provider: "custom", base_url: "https://a.invalid", model: "demo", api_key_set: true,
+      api_key_persistent: true, api_key_saved: true, api_key_unavailable: false,
       tts: { adapter: "local", local_voice: "naidou" }
     }
   }
@@ -74,6 +75,16 @@ async function run(browser) {
           Object.assign(state.config.ai.tts, patch.ai.tts);
           const adapter = patch.ai.tts.adapter;
           state.tts = { adapter, ready: adapter === "local", error: adapter === "openai" ? "缺少语音密钥" : "" };
+        } else if (patch.ai) {
+          const { api_key, ...settings } = patch.ai;
+          const ai = state.config.ai;
+          if (api_key !== undefined || (settings.provider && settings.provider !== ai.provider) ||
+              (settings.base_url && settings.base_url !== ai.base_url)) {
+            ai.api_key_set = !!api_key;
+            ai.api_key_saved = !!api_key && ai.api_key_persistent;
+            ai.api_key_unavailable = false;
+          }
+          Object.assign(ai, settings);
         } else {
           for (const [k, v] of Object.entries(patch)) Object.assign(state.config[k], v);
         }
@@ -335,11 +346,18 @@ async function run(browser) {
   console.log("PASS TTS adapter identities, missing keys, voice drafts and unavailable outputs");
 
   await go("ai");
+  const keyBox = at("#ira-ai-key"), clearKey = at("#ira-ai-key-clear");
+  await text("#ira-ai-key-hint", "已为本机当前 Windows 用户加密保存");
+  assert.equal(await keyBox.inputValue(), "");
+  assert.match(await keyBox.getAttribute("placeholder"), /已配置/);
+  assert.ok(await clearKey.isVisible());
   await page.click("#ira-ai-test");
   await text("#ira-ai-testout", "连通");
   await text("#ira-ai-testout", "a.invalid");
   await page.fill("#ira-ai-key", "fixture-a");
   await page.selectOption("#ira-ai-preset", "moonshot");
+  await text("#ira-ai-key-hint", "保存新服务会清除原密钥");
+  assert.ok(await clearKey.isHidden());
   assert.equal(await at("#ira-ai-test").isDisabled(), true);
   assert.equal(await at("#ira-ai-key").inputValue(), "");
   await text("#ira-ai-testout", "请先保存");
@@ -354,6 +372,54 @@ async function run(browser) {
   assert.deepEqual(tests, ["https://a.invalid", "https://b.invalid"]);
   console.log("PASS provider and URL changes discard credentials and stale test results");
 
+  assert.equal(await clearKey.count(), 0);
+  await keyBox.fill("fixture-saved");
+  await page.click("#ira-ai-save");
+  await clearKey.waitFor();
+  assert.equal(writes.at(-1).ai.api_key, "fixture-saved");
+  assert.equal(await keyBox.inputValue(), "");
+  assert.equal(await keyBox.getAttribute("type"), "password");
+  assert.doesNotMatch(await page.content(), /fixture-saved/);
+  await page.reload();
+  await text("#ira-ai-key-hint", "加密保存");
+  assert.equal(await keyBox.inputValue(), "");
+  assert.match(await keyBox.getAttribute("placeholder"), /已配置/);
+  await page.fill("#ira-ai-model", "another-model");
+  await page.click("#ira-ai-save");
+  await at("#ira-ai-test:enabled").waitFor();
+  assert.ok(!("api_key" in writes.at(-1).ai));
+  assert.ok(await clearKey.isVisible());
+
+  await go("dash");
+  Object.assign(state.config.ai, { api_key_set: false, api_key_unavailable: true });
+  await refresh();
+  await go("ai");
+  await text("#ira-ai-key-hint", "无法解密");
+  assert.doesNotMatch(await keyBox.getAttribute("placeholder"), /已配置/);
+  await page.fill("#ira-ai-model", "unsaved-model");
+  const beforeClear = writes.length;
+  page.once("dialog", dialog => dialog.dismiss());
+  await clearKey.click();
+  assert.equal(writes.length, beforeClear);
+  let confirmation;
+  page.once("dialog", dialog => { confirmation = dialog.message(); return dialog.accept(); });
+  await clearKey.click();
+  await clearKey.waitFor({ state: "detached" });
+  assert.match(confirmation, /LITTLE_NAVIGATOR_AI_KEY/);
+  assert.deepEqual(writes.slice(beforeClear), [{ ai: { api_key: "" } }]);
+  assert.equal(state.config.ai.model, "another-model");
+  assert.equal(await at("#ira-ai-model").inputValue(), "unsaved-model");
+  await text("#ira-panel-ai [data-savehint]", "未保存");
+  assert.equal(await keyBox.inputValue(), "");
+  state.config.ai.api_key_persistent = false;
+  await page.reload();
+  await text("#ira-ai-key-hint", "仅在本次运行期间有效");
+  assert.equal(await clearKey.count(), 0);
+  console.log("PASS saved AI key status, blank preservation, unreadable record and targeted removal");
+
+  // Recreate the lazy settings controls checked below after the page reload.
+  await go("asr");
+  await at("#ira-listen-toggle").waitFor();
   await go("debug");
   await page.fill("#ira-q", "只换左侧轮胎");
   await page.click("#ira-send");

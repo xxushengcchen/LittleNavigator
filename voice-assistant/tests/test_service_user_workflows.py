@@ -67,7 +67,8 @@ def test_environment_key_is_bound_across_reload_and_restart(service, switch):
                                      "tts": {"api_key": replacement[1]}}})["ok"]
     service.configure({"ui": {"theme": "dark"}})
     assert keys(service.cfg) == replacement
-    assert keys(config.load(service.cfg_path)) == ("", "")
+    restored_ai = replacement[0] if config.windows_credentials.SUPPORTED else ""
+    assert keys(config.load(service.cfg_path)) == (restored_ai, "")
     saved = Path(service.cfg["_local_path"]).read_text(encoding="utf-8")
     assert all(secret not in saved for secret in (*pair, *replacement, "a.invalid"))
     # Only an explicit return to the original service on restart may rebind env keys.

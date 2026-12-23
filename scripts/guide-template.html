@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="跟着截图安装小小领航员，调好耳机与麦克风，在 iRacing 练习赛中完成第一次问答，核对进站服务并排查常见问题。">
+  <meta name="description" content="跟着截图安装小小领航员，试听中文播报，接入大模型并启用 AI 工程师，在 iRacing 练习赛中试用本地问答与赛段分析。">
   <meta name="theme-color" content="#ffffff">
   <title>使用指南与版本记录 · 小小领航员</title>
   <link rel="icon" href="assets/logos/avatar.png" type="image/png" sizes="96x96">
@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="styles/website.css">
   <link rel="stylesheet" href="styles/guide.css">
   <script src="scripts/theme.js"></script>
+  <script src="scripts/theme-toggle.js" defer></script>
   <script src="scripts/guide.js" defer></script>
 </head>
 <body class="site manual">
@@ -20,7 +21,12 @@
     <div class="wrap site-nav">
       <a class="skip-link" href="#main">跳到使用指南</a>
       <a href="index.html" class="brand"><img src="assets/logos/avatar.png" alt="" width="33" height="33"><span>小小领航员</span></a>
-      <div class="site-theme"><label for="theme">主题</label><select id="theme" data-theme-picker><option value="system">跟随系统</option><option value="light">日间</option><option value="dark">夜间</option></select></div>
+      <button type="button" id="theme" class="site-theme quiet" aria-label="切换日夜模式">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path class="moon" d="M20.8 13.2A9 9 0 0 1 10.8 3.2a9 9 0 1 0 10 10Z"/>
+          <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></g>
+        </svg>
+      </button>
     </div>
   </header>
   <main class="wrap reader" id="main" tabindex="-1">
@@ -40,6 +46,8 @@
       <!-- Guide -->
       <section aria-labelledby="versions">
         <h2 id="versions">版本记录</h2>
+        <h3 class="mono" id="v2-0-2">v2.0.2</h3>
+        <p>修复重启后问答密钥丢失的问题。升级后，请在「AI 工程师」里重新输入一次 API Key 并保存。可随时清除本机记录。<a href="#06-接入-ai-工程师">查看设置步骤</a></p>
         <h3 class="mono" id="v2-0-1">v2.0.1</h3>
         <p>修复 Windows 窗口只能从左上角拖动的问题。现在也可以按住顶部搜索框两侧的空白处移动窗口。搜索框、主题、关于和窗口控制按钮仍可正常点击。</p>
         <p>安装版的两款本地音色改用英文名 Estara 和 Vesperis。升级后保留原有音色选择。</p>
@@ -50,7 +58,7 @@
         <p>在软件左下角或「关于」里点击「检查更新」，软件才会向 GitHub 查询最新正式版。发现新版后可打开发布页，下载并校验安装包，退出软件后在原位置安装。</p>
         <p>进站页与控制台显示 GT3 单色轮位图。模拟模式禁止写入游戏，切场或重新连接后自动取消旧语音指令。主题偏好和手动监听选项可跨重启保留。</p>
         <h3 class="mono" id="v1-9-0">v1.9.0</h3>
-        <p>安装包内置 naidou 与 naiwa。软件八页新增日间／夜间主题与 Ctrl+K 快速跳转，游戏内 Overlay 继续支持热键和拖放布局。</p>
+        <p>安装包内置两款本地播报音色。软件八页新增日间／夜间主题与 Ctrl+K 快速跳转，游戏内 Overlay 继续支持热键和拖放布局。</p>
         <h3 class="mono" id="v1-7-0">v1.7.0</h3>
         <p>主动赛事无线电支持关闭。失效的 HTTPS 复用连接在原截止时间内重试。赛事校验接受诚实的不确定或否定回答，继续拦截无依据的赛事断言。赛后采纳支持带 JSON 围栏的模板响应，ZipVoice 改进了赛车计量单位的口语化读法。</p>
         <h3 class="mono" id="v1-6-7">v1.6.7</h3>
