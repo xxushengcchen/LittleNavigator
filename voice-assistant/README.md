@@ -18,7 +18,12 @@ v2.0.0 的[本地问答目录](OFFLINE_CATALOG.md)支持查询赛况、车况、
 
 「文字试问」会显示本地匹配分。普通比赛问答达到 [55 分门槛](OFFLINE_CATALOG.md)且有明确候选时由本地处理，低于门槛时转交大模型。此时若大模型未配置或已停用，就用本地音色提示换个说法。关闭播报或本地语音不可用时只显示文字。
 
-本地识别需要仓库根目录的 `models/sense-voice/`，本地合成需要 `models/tts/`。第二个音色 `naiwa` 另需 `models/tts/naiwa/`。两套音色都要随安装包交付。[配置问答服务](../docs/guide/api-setup.md)后才可用模型回答问题。
+本地识别使用仓库根目录下的 `models/sense-voice/`。两套音色都随安装包交付。当前源码的[音色选择框](../website/assets/guide/voices.png)使用英文显示名，配置项 `ai.tts.local_voice` 和试听接口继续使用原有标识，升级无需修改配置。
+
+| 显示名 | 配置值与 v2.0.0 安装版名称 | 模型目录 |
+| --- | --- | --- |
+| Estara | `naidou` | `models/tts/` |
+| Vesperis | `naiwa` | `models/tts/naiwa/` |
 
 ## 按问题找代码
 

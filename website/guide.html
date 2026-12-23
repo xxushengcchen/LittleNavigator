@@ -53,7 +53,7 @@
       </div>
       <h1 id="intro">小小领航员使用指南</h1>
 <p>从第一次安装到在 iRacing 里听见中文回答。适用于 Windows x64 安装版 v2.0.0。第一次用，先戴上耳机，暂时别进比赛。</p>
-<p><strong>先选一条路线。</strong> 不确定选哪条，就从「只试声音」开始。下图沿用 v1.9.5 客户端界面和模拟数据，v2.0.0 的文字试问新增本地匹配分和回答按钮。图中设备、油量、识别结果和历史记录仅作演示。</p>
+<p><strong>先选一条路线。</strong> 不确定选哪条，就从「只试声音」开始。除<a href="#03-先让耳机出声">音色选择</a>展示当前源码中的英文名外，插图均使用 v2.0.0 安装包的界面。设备、遥测和问答记录为模拟示例。</p>
 <table>
 <thead>
 <tr>
@@ -145,8 +145,8 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 <p>进软件后到 <strong>语音输入 → 下次启动时</strong> 选 <strong>手动开启监听</strong>。这项影响下次启动。要立刻停下当前监听，另点 <strong>停止监听</strong>。只做文字操作可以跳过第 04 节。</p>
 <h3 id="第一次看到比赛控制台">第一次看到比赛控制台</h3>
 <p>先看左下角的版本号，再看顶部的游戏连接、麦克风、AI 工程师和语音合成。此时没开 iRacing，游戏未连接、遥测显示 <code>—</code> 都正常。全新安装默认关闭 AI、语音改车和游戏内悬浮窗。升级用户可能保留旧选择。</p>
-<p>下图是安装版的模拟窗口，未开启监听和主动提醒，便于对照导航。正常连接游戏时请以自己的状态为准。</p>
-<figure><a class="screenshot" href="assets/guide/dashboard.png" aria-label="放大查看，比赛控制台示例，模拟遥测、最近回答和下次进站轮位"><img src="assets/guide/dashboard.png" alt="比赛控制台示例，模拟遥测、最近回答和下次进站轮位" width="1749" height="1175"></a><figcaption>比赛控制台示例，模拟遥测、最近回答和下次进站轮位</figcaption></figure>
+<p>下图关闭了 AI 工程师和麦克风监听。通过「文字试问」查油量后，最近一次回应显示 <strong>本地燃油问答</strong>，回答的 18.4 升与下方比赛快照一致。实际读数以你自己的比赛为准。</p>
+<figure><a class="screenshot" href="assets/guide/dashboard.png" aria-label="放大查看，比赛控制台示例，模拟遥测、最近回答和下次进站轮位"><img src="assets/guide/dashboard.png" alt="比赛控制台示例，模拟遥测、最近回答和下次进站轮位" width="1440" height="900"></a><figcaption>比赛控制台示例，模拟遥测、最近回答和下次进站轮位</figcaption></figure>
 <table>
 <thead>
 <tr>
@@ -169,16 +169,35 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 </tbody></table>
 <p>找不到页面时，在软件窗口按 <code>Ctrl + K</code>，输入页面名，例如「语音播报」，用方向键选择、回车打开，<code>Esc</code> 收起。窗口窄时可以先展开左侧导航。顶栏可选日间、夜间或跟随系统。</p>
 <h2 id="03-先让耳机出声"><span><span class="mono">03</span> 先让耳机出声</span></h2>
-<p>不需要游戏、麦克风或模型服务账号。这一步只检查「生成一段中文 → 从正确的耳机播放」。</p>
+<p>试听不需要游戏、麦克风或模型服务账号。两款本地音色都能播报中文。当前源码使用英文名，<strong>已发布的 v2.0.0 安装包仍显示原名</strong>，按下表选择即可。</p>
+<table>
+<thead>
+<tr>
+<th scope="col">音色</th>
+<th scope="col">v2.0.0 下拉框</th>
+<th scope="col">参考音设置</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Estara</strong></td>
+<td><code>naidou</code></td>
+<td>可自定义，初次使用建议留空</td>
+</tr>
+<tr>
+<td><strong>Vesperis</strong></td>
+<td><code>naiwa</code></td>
+<td>使用配套参考音</td>
+</tr>
+</tbody></table>
 <ol>
 <li>点 <strong>领航员 → 语音播报</strong>，在「语音合成引擎」里选 <strong>本地离线 ZipVoice</strong>。</li>
 <li>找到 <strong>输出设备与音量</strong>，把 <strong>播报输出设备</strong> 设为比赛用的耳机。先把 <strong>主音量</strong> 调低，听到后再慢慢加大。这两项更改后自动保存。</li>
-<li>在 <strong>本地语音模型 → 选择播报模型</strong> 选 <code>naidou</code>。先保留默认线程、语速和推理步数，自定义模型目录与参考音都留空。</li>
+<li>在 <strong>本地语音模型 → 选择播报模型</strong> 选 <strong>Estara</strong>。先保留默认线程、语速和推理步数，自定义模型目录与参考音都留空。</li>
 <li>滚到页面底部的 <strong>快速试听</strong>，点 <strong>黄旗警告</strong>，再点 <strong>合成并试听</strong>。等它显示「已播放」和耗时，确认声音确实来自耳机。</li>
-<li>保持同一句话和音量，切到 <code>naiwa</code>（桃园女声训练版），再试听一次。选好喜欢的声音后点 <strong>保存语音合成设置</strong>，看页面上方「已就绪」旁的模型名是否正确。</li>
+<li>保持同一句话和音量，切到 <strong>Vesperis</strong> 再试听一次。选好喜欢的声音后点 <strong>保存语音合成设置</strong>，核对页面上方「已就绪」旁的音色名。</li>
 </ol>
-<figure><a class="screenshot" href="assets/guide/tts.png" aria-label="放大查看，语音播报示例，上方仍为 naidou，下拉框选了待试听的 naiwa，底部是快速试听"><img src="assets/guide/tts.png" alt="语音播报示例，上方仍为 naidou，下拉框选了待试听的 naiwa，底部是快速试听" width="1179" height="1418"></a><figcaption>语音播报示例，上方仍为 naidou，下拉框选了待试听的 naiwa，底部是快速试听</figcaption></figure>
-<p><strong>图里为什么有两个模型名？</strong> 上方显示当前生效的 <code>naidou</code>，下拉框里的 <code>naiwa</code> 还没保存。只点试听就切走，比赛可能仍是原来的声音。</p>
+<figure><a class="screenshot" href="assets/guide/tts.png" aria-label="放大查看，当前源码的语音播报页，上方显示 Estara，下拉框中选了 Vesperis，底部是「快速试听」"><img src="assets/guide/tts.png" alt="当前源码的语音播报页，上方显示 Estara，下拉框中选了 Vesperis，底部是「快速试听」" width="1179" height="1456"></a><figcaption>当前源码的语音播报页，上方显示 Estara，下拉框中选了 Vesperis，底部是「快速试听」</figcaption></figure>
+<p><strong>为什么两处名字不同？</strong> 上方显示当前生效的音色，下拉框是待试听的选择。图中比赛仍用 Estara，保存后才会切换到 Vesperis。原有设置无需重选，也不用改模型目录。</p>
 <p>显示已播放却听不到时，先让 Windows 用同一耳机播放测试音，再检查系统音量合成器里有没有单独静音。耳机刚拔插过，先改回「系统默认」再选一次。若显示模型未就绪，见<a href="#12-按症状排错">声音排错</a>。</p>
 <p><strong>车队无线电音效（Team Radio）</strong> 只改变音色。喜欢清晰原声就关掉。想让软件少主动说话，去看<a href="#主动赛事无线电">主动赛事无线电</a>。想只看文字，可以选择 <strong>关闭播报</strong> 并保存。</p>
 <h2 id="04-让软件听清你"><span><span class="mono">04</span> 让软件听清你</span></h2>
@@ -204,9 +223,10 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 <li>在刚才的转写结果旁点 <strong>用这段文字预检 ↗</strong>。没有麦克风时，直接点 <strong>工具 → 文字试问</strong>，选中「提问内容」里的原文，换成 <code>只换左侧轮胎</code>。</li>
 <li>看内容是否完全正确，手动输入或改过文字就点 <strong>预检链路</strong>。先看「问答与指令预检」，再看 AI 和语音合成状态。</li>
 <li>如果「允许语音改车」保持关闭，看到 <strong>进站控制未启用</strong> 和 <strong>当前无法执行</strong> 正是这次练习的预期结果。软件认出了指令，权限保护也在工作。到这里停下。</li>
-<li>点示例 <strong>还剩多少油</strong>，软件会自动预检。看「问答与指令预检」下的本地匹配分和处理方式。手动修改问题后请重新预检。</li>
 </ol>
-<figure><a class="screenshot" href="assets/guide/debug.png" aria-label="放大查看，文字试问示例，进站控制未启用，当前无法执行，右侧是模拟遥测"><img src="assets/guide/debug.png" alt="文字试问示例，进站控制未启用，当前无法执行，右侧是模拟遥测" width="1179" height="679"></a><figcaption>文字试问示例，进站控制未启用，当前无法执行，右侧是模拟遥测</figcaption></figure>
+<figure><a class="screenshot" href="assets/guide/debug.png" aria-label="放大查看，「只换左侧轮胎」属于进站操作。未开启改车权限时，按钮显示「当前无法执行」"><img src="assets/guide/debug.png" alt="「只换左侧轮胎」属于进站操作。未开启改车权限时，按钮显示「当前无法执行」" width="1179" height="746"></a><figcaption>「只换左侧轮胎」属于进站操作。未开启改车权限时，按钮显示「当前无法执行」</figcaption></figure>
+<p>再点示例 <strong>还剩多少油</strong>，软件会自动预检。下图的本地匹配分是 99 分，达到 55 分门槛，处理方式是「本地 · 剩余油量」。分数表示软件对问法的匹配程度。油量来自游戏遥测，右侧可以核对读数。</p>
+<figure><a class="screenshot" href="assets/guide/offline.png" aria-label="放大查看，同一页切换到查询油量后，左侧显示「不经过模型」和「本地回答并播报」，右侧显示 18.4 升"><img src="assets/guide/offline.png" alt="同一页切换到查询油量后，左侧显示「不经过模型」和「本地回答并播报」，右侧显示 18.4 升" width="1179" height="746"></a><figcaption>同一页切换到查询油量后，左侧显示「不经过模型」和「本地回答并播报」，右侧显示 18.4 升</figcaption></figure>
 <table>
 <thead>
 <tr>
@@ -286,8 +306,8 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 </thead>
 <tbody><tr>
 <td>油量与续航</td>
-<td>我还剩多少升油？现在的油还够跑几圈？</td>
-<td>分两次问。剩余升数是读数，续航由油耗估算。缺少稳定样本时先跑几圈</td>
+<td>还剩多少油，够跑几圈？</td>
+<td>剩余升数是读数，续航由油耗估算。缺少稳定样本时先跑几圈</td>
 </tr>
 <tr>
 <td>能否完赛</td>
@@ -406,7 +426,7 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 <li>原话错了，回 <strong>语音输入</strong>。原话对但缺读数，回游戏核对会话和样本。AI 超时或语音失败，先分别测试连接和本地试听。</li>
 <li><strong>诊断统计</strong> 按最近最多 1000 条问答统计。偶尔一次很慢就看单条记录。持续变慢再看平均响应和耗时分布。</li>
 </ol>
-<figure><a class="screenshot" href="assets/guide/log.png" aria-label="放大查看，问答记录示例，左侧是筛选项，右上角可以导出日志"><img src="assets/guide/log.png" alt="问答记录示例，左侧是筛选项，右上角可以导出日志" width="1179" height="389"></a><figcaption>问答记录示例，左侧是筛选项，右上角可以导出日志</figcaption></figure>
+<figure><a class="screenshot" href="assets/guide/log.png" aria-label="放大查看，问答记录示例，左侧是筛选项，右上角可以导出日志"><img src="assets/guide/log.png" alt="问答记录示例，左侧是筛选项，右上角可以导出日志" width="1179" height="369"></a><figcaption>问答记录示例，左侧是筛选项，右上角可以导出日志</figcaption></figure>
 <h3 id="保存有用的回答">保存有用的回答</h3>
 <p>赛节结束、软件空闲后，打开 <strong>AI 工程师 → 赛后复盘</strong>。把答案和当时的数据对照。确认正确再点 <strong>正确，入库</strong>，答错选 <strong>错误</strong>，不实用选 <strong>没帮助</strong>。没有用过 AI 时，这里可能为空。</p>
 <p>提取动态回答模板时，软件可能再次请求模型。看到保存成功才算入库。「未通过校验，未入库」表示这条没有存进去。以后命中「学习库」表示复用了本地记录。需要清理前，先备份数据，再打开 <strong>AI 工程师 → 学习库维护</strong> 核对范围。</p>
@@ -414,7 +434,7 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 <p>点 <strong>问答记录 → 导出日志</strong>。看到「日志已导出」后，按提示打开目录。默认安装版可按 <code>Win + R</code> 输入 <code>%LOCALAPPDATA%\LittleNavigator\日志导出</code>，找最新的 <code>LittleNavigator-logs-*.zip</code>。导出只在电脑上生成文件。</p>
 <p>压缩包可能含提问、回答、系统环境、设备名和本机路径。<strong>不要直接公开整包日志或配置文件。</strong> 先查看内容，遮住姓名、路径、密钥、私人服务地址和其他个人信息，保留必要片段。普通问题可按下面的示例写到 <a href="https://github.com/xxushengcchen/LittleNavigator/issues">GitHub Issues</a>。安全漏洞请按<a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/SECURITY.md">安全策略</a>私下报告。</p>
 <pre><code class="language-text">版本和系统  小小领航员 v2.0.0，Windows 11 x64，安装版
-使用环境    真实练习赛，停车，USB 耳机，本地 naidou，语音改车关闭
+使用环境    真实练习赛，停车，USB 耳机，本地 Estara，语音改车关闭
 出现时间    当地时间 19 点 32 分左右
 复现步骤    语音播报 → 黄旗警告 → 合成并试听
 预期结果    耳机里能听见中文
@@ -482,7 +502,7 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 </tr>
 <tr>
 <td>本地模型未就绪</td>
-<td>清空误填的自定义目录，先试 <code>naidou</code>。检查安装目录中 <code>models</code> 是否完整，必要时备份数据后用官方安装包修复。源码用户看<a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/DEVELOPMENT.md">开发指南</a></td>
+<td>清空误填的自定义目录，先试 Estara。检查安装目录中 <code>models</code> 是否完整，必要时备份数据后用官方安装包修复。源码用户看<a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/DEVELOPMENT.md">开发指南</a></td>
 </tr>
 </tbody></table>
 <h3 id="游戏和-ai">游戏和 AI</h3>

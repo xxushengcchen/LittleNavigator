@@ -26,8 +26,8 @@ Git 仓库不含完整模型权重。先安装 [v2.0.0](https://github.com/xxush
 | 仓库根目录下的路径 | 用途 |
 | --- | --- |
 | `models/sense-voice/` | SenseVoice 识别，至少先检查 `model.int8.onnx`、`tokens.txt` 是否存在 |
-| `models/tts/` | 默认音色 `naidou` 与两套音色共用的词典、声码器等文件 |
-| `models/tts/naiwa/` | 第二套音色 `naiwa`，仅试跑默认音色时可选，构建完整发行包时必需 |
+| `models/tts/` | Estara（`naidou`） 与两套音色共用的词典、声码器等文件 |
+| `models/tts/naiwa/` | Vesperis（`naiwa`），仅试跑默认音色时可选，构建完整发行包时必需 |
 
 逐个检查播报模型。`--check` 只检查本地文件，不会下载。
 

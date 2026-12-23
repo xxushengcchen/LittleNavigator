@@ -73,8 +73,8 @@
 
 ### 双模型（v1.9.0 起）
 
-- `naidou` 沿用现有安装包的本地模型、词表与参考音，保留在 `models/tts/`。
-- `naiwa` 的权重、词表、参考音及参考文本位于 `models/tts/naiwa/`。来源为 [tts-taoyuan-cc0-v1](https://github.com/xxushengcchen/LittleNavigator/releases/tag/tts-taoyuan-cc0-v1) 的 `taoyuan_zipvoice_distill_onnx_v750.zip`。发布附件的 SHA-256 为 `1ec9404d75df31ceef3963f0214a9fd8cc6caefd4321cb3bd096a57498f21c7a`。该 Release 标注训练音色底料来自 OpenFormosa Common Voice zh-TW，许可为 CC0-1.0。ZipVoice 上游模型、声码器、词典和 eSpeak NG 数据各自适用其上游许可。
+- Estara（`naidou`）沿用现有安装包的本地模型、词表与参考音，保留在 `models/tts/`。
+- Vesperis（`naiwa`）的权重、词表、参考音及参考文本位于 `models/tts/naiwa/`。来源为 [tts-taoyuan-cc0-v1](https://github.com/xxushengcchen/LittleNavigator/releases/tag/tts-taoyuan-cc0-v1) 的 `taoyuan_zipvoice_distill_onnx_v750.zip`。发布附件的 SHA-256 为 `1ec9404d75df31ceef3963f0214a9fd8cc6caefd4321cb3bd096a57498f21c7a`。该 Release 标注训练音色底料来自 OpenFormosa Common Voice zh-TW，许可为 CC0-1.0。ZipVoice 上游模型、声码器、词典和 eSpeak NG 数据各自适用其上游许可。
 
 ### 问答等待提示音
 

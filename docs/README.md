@@ -11,7 +11,7 @@
 | 选安装包、设说话键、开始问答、排查没声音或听不懂 | [完整使用指南](guide/user-guide.md) |
 | 不接模型，练习查油量、圈速和邻车 | [v2.0.0 离线问答练习](guide/v2.0.0-offline-qa.md) |
 | 从旧版升级，确认设置和进站读数 | [升级与备份](guide/user-guide.md#13-退出更新和卸载) · [赛前核对单](guide/user-guide.md#赛前核对单) |
-| 试听并切换两款本地中文播报音色 | [naidou 与 naiwa 对比试听](guide/v1.9.0-local-voices.md) |
+| 试听并切换两款本地中文播报音色 | [Estara 与 Vesperis 对比试听](guide/user-guide.md#03-先让耳机出声) |
 | 配置问答模型或云端语音，处理连接失败 | [API 接入与排错](guide/api-setup.md) |
 | 找能直接照着问的例句，了解遥测缺失和进站操作限制 | [能问什么、能做什么](guide/capabilities-and-limits.md) |
 | 只让 iRacing 的内置 Spotter 说中文 | [单独安装中文 Spotter 语音包](guide/spotter-install.md) |

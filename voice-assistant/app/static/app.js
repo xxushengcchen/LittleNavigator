@@ -122,6 +122,12 @@
 
   var PTT_TEXT = { idle: "待机", recording: "收音中", thinking: "思考中", speaking: "播报中", off: "未启动" };
   var TTS_LABELS = { local: "本地离线 ZipVoice", doubao: "豆包云端", openai: "OpenAI 兼容", off: "仅文字" };
+  // 配置、试听接口和模型目录继续使用原有 ID。
+  var LOCAL_VOICES = {
+    naidou: "Estara",
+    naiwa: "Vesperis"
+  };
+  function localVoiceName(id) { return LOCAL_VOICES[id] || id; }
 
   /* ---------- 状态总线与比赛控制台 ---------- */
   function busSet(key, state, label) {
@@ -1125,7 +1131,7 @@
         ? "当前为仅文字模式，回答显示在主界面与游戏内 Overlay，不播放语音。"
         : adapter === "local"
         ? (adapterReady
-            ? "本地离线 ZipVoice 已就绪 · " + esc(savedLocalVoice) + "。模型目录：" + esc(ttsSt.model_dir || "models/tts")
+            ? "本地离线 ZipVoice 已就绪 · " + esc(localVoiceName(savedLocalVoice)) + "。模型目录：" + esc(ttsSt.model_dir || "models/tts")
             : "本地离线模型尚未就绪：" + esc(ttsSt.error || "请将模型放入 models/tts/"))
         : (adapterReady
             ? esc(TTS_LABELS[adapter] || adapter) + "已就绪，可直接点击下方试听。"
@@ -1150,8 +1156,10 @@
       voicePicker = '<section class="tts-local-voice" aria-labelledby="tts-local-voice-title">' +
         '<h3 id="tts-local-voice-title">本地语音模型</h3>' +
         field("选择播报模型", '<select class="ira-select" id="ira-tts-local-voice">' +
-          '<option value="naidou"' + (savedLocalVoice === "naidou" ? " selected" : "") + '>naidou · 原有默认模型</option>' +
-          '<option value="naiwa"' + (savedLocalVoice === "naiwa" ? " selected" : "") + '>naiwa · 桃园女声训练版</option>' +
+          Object.entries(LOCAL_VOICES).map(function ([id, voice]) {
+            return '<option value="' + id + '"' + (savedLocalVoice === id ? " selected" : "") + '>' +
+              voice + '</option>';
+          }).join("") +
           '</select>', "选择后可直接试听，保存语音合成设置后应用到比赛播报。") +
         '</section>';
       engineFields = '<div class="ai-form-grid">' +
@@ -1161,8 +1169,8 @@
           stepOptions +
         '</select>', "步数越低合成越快；配合下方车队无线电音效可兼顾极速与真实感") +
         field("自定义模型目录（可选）", '<input class="ira-input" id="ira-tts-modeldir" value="' + esc(ttsCfg.model_dir || "") + '" placeholder="留空自动使用 models/tts">', "目录内需含 encoder.int8.onnx、decoder.int8.onnx、vocos_24khz.onnx 与 prompt.wav") +
-        field("参考音频路径", '<input class="ira-input" id="ira-tts-promptwav" value="' + esc(ttsCfg.prompt_wav || "") + '">', "用于 naidou。相对路径以模型目录为准，留空使用 prompt.wav。") +
-        field("参考音频逐字稿", '<input class="ira-input" id="ira-tts-prompttext" value="' + esc(ttsCfg.prompt_text || "") + '">', "用于 naidou。留空读取模型目录下的 prompt.txt。") +
+        field("参考音频路径", '<input class="ira-input" id="ira-tts-promptwav" value="' + esc(ttsCfg.prompt_wav || "") + '">', "仅用于 " + LOCAL_VOICES.naidou + "。相对路径以模型目录为准，留空使用 prompt.wav。") +
+        field("参考音频逐字稿", '<input class="ira-input" id="ira-tts-prompttext" value="' + esc(ttsCfg.prompt_text || "") + '">', "仅用于 " + LOCAL_VOICES.naidou + "。留空读取模型目录下的 prompt.txt。") +
         "</div>";
     } else if (adapter === "doubao") {
       engineFields = '<div class="ai-form-grid">' +
@@ -1331,7 +1339,7 @@
       try {
         var r = await api("/api/ai/tts/test", sample);
         if (r.ok) {
-          out.textContent = (sample.local_voice ? sample.local_voice + " · " : "") + "已播放 · " + (r.latency_ms != null ? r.latency_ms + " ms" : "") + (r.bytes ? " · " + Math.round(r.bytes / 1024) + " KB" : "");
+          out.textContent = (sample.local_voice ? localVoiceName(sample.local_voice) + " · " : "") + "已播放 · " + (r.latency_ms != null ? r.latency_ms + " ms" : "") + (r.bytes ? " · " + Math.round(r.bytes / 1024) + " KB" : "");
         } else {
           out.textContent = "失败：" + (r.error || "未知错误");
         }

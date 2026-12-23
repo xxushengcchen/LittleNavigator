@@ -24,7 +24,7 @@ const state = {
 async function run(browser) {
   const page = await browser.newPage({ viewport: { width: 900, height: 650 }, serviceWorkers: "block" });
   page.setDefaultTimeout(5500);
-  const errors = [], writes = [], samples = [], tests = [], executions = [];
+  const errors = [], writes = [], samples = [], tests = [], executions = [], previews = [];
   const fuel = { q: "还剩多少油", text: "还剩 18.4 升油。", layer: "local_fuel", kind: "known", ok: true };
   const lap = { q: "我上一圈多少", text: "上一圈 1 分 23 秒 512。", layer: "local_lap", kind: "known", ok: true, local_status: "answered" };
   const neighbor = { q: "前车离我多远", text: "前车估计领先 1.23 秒。", layer: "local_neighbor", kind: "known", ok: true, local_status: "answered" };
@@ -63,6 +63,9 @@ async function run(browser) {
       case "/api/ai/test":
         tests.push(state.config.ai.base_url);
         return send({ ok: true, latency_ms: 40 });
+      case "/api/ai/tts/test":
+        previews.push(body);
+        return send({ ok: true, played: true, latency_ms: 128, bytes: 32768 });
       case "/api/config": {
         const patch = body.patch;
         writes.push(patch);
@@ -297,9 +300,23 @@ async function run(browser) {
   assert.match(await at("#ira-outdev2 option:checked").innerText(), /设备不可用.*17/);
   await page.selectOption("#ira-outdev2", "");
   await page.waitForFunction(() => window.__state.config.playback.device === null);
+  const voicePicker = at("#ira-tts-local-voice");
+  assert.deepEqual(await voicePicker.locator("option").allTextContents(), ["Estara", "Vesperis"]);
+  assert.equal(await voicePicker.inputValue(), "naidou");
+  await text(".tts-engines .ira-notice", "已就绪 · Estara");
+  await text("#ira-panel-tts", "仅用于 Estara");
+  await page.click("#ira-tts-test");
+  await text("#ira-tts-out", "Estara · 已播放");
   await page.selectOption("#ira-tts-local-voice", "naiwa");
+  await page.click("#ira-tts-test");
+  await text("#ira-tts-out", "Vesperis · 已播放");
+  assert.deepEqual(previews.map(item => item.local_voice), ["naidou", "naiwa"]);
+  assert.equal(state.config.ai.tts.local_voice, "naidou");
+  await text(".tts-engines .ira-notice", "已就绪 · Estara");
   await page.click("#ira-tts-save");
-  await text(".tts-engines .ira-notice", "naiwa");
+  await text(".tts-engines .ira-notice", "已就绪 · Vesperis");
+  assert.equal(writes.at(-1).ai.tts.local_voice, "naiwa");
+  assert.equal(await voicePicker.inputValue(), "naiwa");
   assert.doesNotMatch(await at("#ira-panel-tts [data-savehint]").innerText(), /未保存/);
   await page.click("[data-tts-choice=off]");
   await text(".tts-engines .ira-notice", "仍使用");
