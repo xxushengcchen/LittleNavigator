@@ -90,13 +90,8 @@ def main(argv: list[str] | None = None) -> int:
         audio = sd.rec(int(args.selftest * rate), samplerate=rate,
                        channels=channels, dtype="float32", device=device)
         sd.wait()
-        raw = np.asarray(audio)
-        if raw.ndim == 2 and raw.shape[1] > 1:
-            raw = raw.mean(axis=1)
-        x = _trim_silence(raw.reshape(-1), rate)
-        if rate != 16000:
-            from tools.audio_io import resample
-            x = resample(x, rate, 16000)
+        from tools.audio_io import microphone_mono, resample
+        x = _trim_silence(resample(microphone_mono(audio), rate, 16000))
         res = asr.transcribe(x, 16000)
         print(f"识别（{len(x) / 16000:.2f}s 有效音频，{res.decode_sec * 1000:.0f}ms）："
               f"「{res.text}」")

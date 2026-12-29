@@ -54,11 +54,11 @@
     </details>
     <article aria-labelledby="intro">
       <div class="reader-tools">
-        <span class="mono">Windows x64 · v2.0.2</span>
+        <span class="mono">Windows x64 · v2.1.0</span>
         <button id="print-guide" type="button" hidden>打印 / 存为 PDF</button>
       </div>
       <h1 id="intro">小小领航员使用指南</h1>
-<p>从第一次安装到在 iRacing 里听见中文回答。适用于 Windows x64 安装版 v2.0.2。第一次用，先戴上耳机，暂时别进比赛。</p>
+<p>从第一次安装到在 iRacing 里听见中文回答。适用于 Windows x64 安装版 v2.1.0。第一次用，先戴上耳机，暂时别进比赛。</p>
 <p><strong>完整体验需要接入大模型。</strong> 油量、圈速和车距等常用查询可在本机完成。要分析比赛节奏或对比赛段用时，请<a href="#06-接入-ai-工程师">接入大模型并启用 AI 工程师</a>。</p>
 <p><strong>先选一条路线。</strong> 不确定选哪条，就从「只试声音」开始。部分插图沿用 v2.0.0 和 v2.0.1，图中版本号可能与安装版不同。<a href="#03-先让耳机出声">音色选择</a>截图已显示新版英文名。设备、遥测和问答记录为模拟示例。</p>
 <table>
@@ -104,7 +104,7 @@
 <li>准备能正常播放的耳机。想用语音再接麦克风，没有麦克风也能用「文字试问」。安装版自带本地语音识别、两套中文播报音色和 WebView2 运行时安装程序，无需安装 Python 或下载源码。问答大模型需另行接入。</li>
 </ol>
 <h3 id="下载安装程序和校验清单">下载安装程序和校验清单</h3>
-<p>点击下表中的文件名，或从 <a href="https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.0.2">v2.0.2 官方发布页</a> 下载这两个文件，保存到同一个文件夹。</p>
+<p>点击下表中的文件名，或从 <a href="https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.1.0">v2.1.0 官方发布页</a> 下载这两个文件，保存到同一个文件夹。</p>
 <table>
 <thead>
 <tr>
@@ -113,26 +113,26 @@
 </tr>
 </thead>
 <tbody><tr>
-<td><a href="https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.0.2/LittleNavigator-2.0.2-Setup-x64.exe">LittleNavigator-2.0.2-Setup-x64.exe</a></td>
+<td><a href="https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.1.0/LittleNavigator-2.1.0-Setup-x64.exe">LittleNavigator-2.1.0-Setup-x64.exe</a></td>
 <td>Windows 安装程序，约 620 MiB。等浏览器显示下载完成</td>
 </tr>
 <tr>
-<td><a href="https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.0.2/SHA256SUMS.txt">SHA256SUMS.txt</a></td>
+<td><a href="https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.1.0/SHA256SUMS.txt">SHA256SUMS.txt</a></td>
 <td>这版的校验清单。如果浏览器直接显示文字，按 <code>Ctrl + S</code> 保存</td>
 </tr>
 </tbody></table>
 <p>GitHub 发布页里的 <code>Source code (zip)</code> 和 <code>Source code (tar.gz)</code> 只包含源码，安装时可以跳过。</p>
 <h3 id="校验安装程序">校验安装程序</h3>
 <ol>
-<li>打开存放 EXE 和 <code>SHA256SUMS.txt</code> 的文件夹。下方校验值对应 v2.0.2 的 EXE。</li>
+<li>打开存放 EXE 和 <code>SHA256SUMS.txt</code> 的文件夹。下方校验值对应 v2.1.0 的 EXE。</li>
 <li>在资源管理器按 <code>Alt + D</code>，输入 <code>powershell</code> 并回车。这样打开的命令行就在当前文件夹里。</li>
 <li>把下面两行粘进去，按回车。第一行计算安装包的 SHA-256 校验值，第二行读出官方清单。</li>
 </ol>
-<pre><code class="language-powershell">(Get-FileHash -LiteralPath &#39;.\LittleNavigator-2.0.2-Setup-x64.exe&#39; -Algorithm SHA256).Hash
+<pre><code class="language-powershell">(Get-FileHash -LiteralPath &#39;.\LittleNavigator-2.1.0-Setup-x64.exe&#39; -Algorithm SHA256).Hash
 Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 </code></pre>
-<p><strong>看到什么才可以继续？</strong> 第一行的 64 个字符与清单中该文件名前面的 64 个字符完全一致，大小写可以不同。本次 v2.0.2 安装包的 SHA-256 如下。</p>
-<pre><code class="language-text">25004e492d4853b06ecb21448101fb93c3bfff4877e4a4e8e7f734ba2a8e160c
+<p><strong>看到什么才可以继续？</strong> 第一行的 64 个字符与清单中该文件名前面的 64 个字符完全一致，大小写可以不同。本次 v2.1.0 安装包的 SHA-256 如下。</p>
+<pre><code class="language-text">05a9e70f9eae3491d65f0a76e467859f7664df0b68801e41788a201f52b24330
 </code></pre>
 <ul>
 <li>找不到文件？检查两项是否都下载完成，是否有 <code>(1)</code>、重复的 <code>.txt</code> 或不同版本号。让命令中的文件名与实际文件一致。</li>
@@ -141,7 +141,7 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 </ul>
 <h2 id="02-安装和首次启动"><span><span class="mono">02</span> 安装和首次启动</span></h2>
 <ol>
-<li>双击校验通过的 <code>LittleNavigator-2.0.2-Setup-x64.exe</code>。如果出现安装模式选项，个人电脑只给自己使用时选「为我安装」。给这台电脑所有账户安装需要管理员权限。</li>
+<li>双击校验通过的 <code>LittleNavigator-2.1.0-Setup-x64.exe</code>。如果出现安装模式选项，个人电脑只给自己使用时选「为我安装」。给这台电脑所有账户安装需要管理员权限。</li>
 <li>选择安装语言，阅读许可和安装说明。第一次安装可沿用默认位置。升级时请先看<a href="#13-退出更新和卸载">如何保留原设置</a>。</li>
 <li>想在桌面看到图标就勾选 <strong>创建桌面快捷方式</strong>。点 <strong>安装</strong>，等待文件复制和 WebView2 安装完成。WebView2 负责显示软件窗口。</li>
 <li>默认启动会尝试开启按键监听，先在本机试录约 0.3 秒检查输入设备。接受这一点就勾选 <strong>启动小小领航员</strong> 并完成安装。以后按 Windows 键搜索「小小领航员」即可启动。</li>
@@ -151,7 +151,7 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 </code></pre>
 <p>进软件后到 <strong>语音输入 → 下次启动时</strong> 选 <strong>手动开启监听</strong>。这项影响下次启动。要立刻停下当前监听，另点 <strong>停止监听</strong>。只做文字操作可以跳过第 04 节。</p>
 <h3 id="第一次看到比赛控制台">第一次看到比赛控制台</h3>
-<p>先确认左下角的版本号为 <strong>v2.0.2</strong>，再看顶部的游戏连接、麦克风、AI 工程师和语音合成。此时没开 iRacing，游戏未连接、遥测显示 <code>—</code> 都正常。全新安装默认关闭 AI、语音改车和游戏内悬浮窗。升级用户可能保留旧选择。</p>
+<p>先确认左下角的版本号为 <strong>v2.1.0</strong>，再看顶部的游戏连接、麦克风、AI 工程师和语音合成。此时没开 iRacing，游戏未连接、遥测显示 <code>—</code> 都正常。全新安装默认关闭 AI、语音改车和游戏内悬浮窗。升级用户可能保留旧选择。</p>
 <p>下图关闭了 AI 工程师和麦克风监听。通过「文字试问」查油量后，最近一次回应显示 <strong>本地燃油问答</strong>，回答的 18.4 升与下方比赛快照一致。实际读数以你自己的比赛为准。</p>
 <figure><a class="screenshot" href="assets/guide/dashboard.png" aria-label="放大查看，比赛控制台示例，模拟遥测、最近回答和下次进站轮位"><img src="assets/guide/dashboard.png" alt="比赛控制台示例，模拟遥测、最近回答和下次进站轮位" width="1440" height="900"></a><figcaption>比赛控制台示例，模拟遥测、最近回答和下次进站轮位</figcaption></figure>
 <table>
@@ -177,7 +177,7 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 <p>找不到页面时，在软件窗口按 <code>Ctrl + K</code>，输入页面名，例如「语音播报」，用方向键选择、回车打开，<code>Esc</code> 收起。窗口窄时可以先展开左侧导航。顶栏可选日间、夜间或跟随系统。</p>
 <h3 id="移动主窗口">移动主窗口</h3>
 <p>按住标题栏中「查找页面或试问」两侧的空白处，拖到合适的位置再松开鼠标。窗口较窄时，可以从搜索框上方或下方的空隙起拖。左上角的图标和「小小领航员」字样也能拖动。</p>
-<p>搜索框、主题、「关于」、最小化和关闭按钮仍可正常点击。如果只能从左上角拖动，请打开「关于」核对版本。若仍是旧版，选择「直接退出」，确认托盘图标消失后再打开 v2.0.2。游戏内悬浮窗的移动方法见<a href="#10-调整游戏内悬浮窗">第 10 节</a>。</p>
+<p>搜索框、主题、「关于」、最小化和关闭按钮仍可正常点击。如果只能从左上角拖动，请打开「关于」核对版本。若仍是旧版，选择「直接退出」，确认托盘图标消失后再打开 v2.1.0。游戏内悬浮窗的移动方法见<a href="#10-调整游戏内悬浮窗">第 10 节</a>。</p>
 <h2 id="03-先让耳机出声"><span><span class="mono">03</span> 先让耳机出声</span></h2>
 <p>试听不需要游戏、麦克风或模型服务账号。两款本地音色都能播报中文，升级后会保留原有选择。</p>
 <p><a href="index.html#radio">试听 Estara 和 Vesperis 的原声与无线电效果</a></p><table>
@@ -200,10 +200,10 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 <li>点 <strong>领航员 → 语音播报</strong>，在「语音合成引擎」里选 <strong>本地离线 ZipVoice</strong>。</li>
 <li>找到 <strong>输出设备与音量</strong>，把 <strong>播报输出设备</strong> 设为比赛用的耳机。先把 <strong>主音量</strong> 调低，听到后再慢慢加大。这两项更改后自动保存。</li>
 <li>在 <strong>本地语音模型 → 选择播报模型</strong> 选 <strong>Estara</strong>。先保留默认线程、语速和推理步数，自定义模型目录与参考音都留空。</li>
-<li>滚到页面底部的 <strong>快速试听</strong>，点 <strong>黄旗警告</strong>，再点 <strong>合成并试听</strong>。等它显示「已播放」和耗时，确认声音确实来自耳机。</li>
+<li>找到 <strong>快速试听</strong>，点 <strong>黄旗警告</strong>，再点 <strong>合成并试听</strong>。等它显示「已播放」和耗时，确认声音确实来自耳机。</li>
 <li>保持同一句话和音量，切到 <strong>Vesperis</strong> 再试听一次。选好喜欢的声音后点 <strong>保存语音合成设置</strong>，核对页面上方「已就绪」旁的音色名。</li>
 </ol>
-<figure><a class="screenshot" href="assets/guide/tts.png" aria-label="放大查看，语音播报页，上方显示 Estara，下拉框中选了 Vesperis，底部是「快速试听」"><img src="assets/guide/tts.png" alt="语音播报页，上方显示 Estara，下拉框中选了 Vesperis，底部是「快速试听」" width="1179" height="1456"></a><figcaption>语音播报页，上方显示 Estara，下拉框中选了 Vesperis，底部是「快速试听」</figcaption></figure>
+<figure><a class="screenshot" href="assets/guide/tts.png" aria-label="放大查看，语音播报页，上方显示 Estara，下拉框中选了 Vesperis，下方是「快速试听」"><img src="assets/guide/tts.png" alt="语音播报页，上方显示 Estara，下拉框中选了 Vesperis，下方是「快速试听」" width="1240" height="910"></a><figcaption>语音播报页，上方显示 Estara，下拉框中选了 Vesperis，下方是「快速试听」</figcaption></figure>
 <p><strong>为什么两处名字不同？</strong> 上方显示当前生效的音色，下拉框是待试听的选择。图中比赛仍用 Estara，保存后才会切换到 Vesperis。原有设置无需重选，也不用改模型目录。</p>
 <p>显示已播放却听不到时，先让 Windows 用同一耳机播放测试音，再检查系统音量合成器里有没有单独静音。耳机刚拔插过，先改回「系统默认」再选一次。若显示模型未就绪，见<a href="#12-按症状排错">声音排错</a>。</p>
 <p><strong>车队无线电音效（Team Radio）</strong> 只改变音色。喜欢清晰原声就关掉。想让软件少主动说话，去看<a href="#主动赛事无线电">主动赛事无线电</a>。想只看文字，可以选择 <strong>关闭播报</strong> 并保存。</p>
@@ -212,11 +212,11 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 <ol>
 <li>在 Windows 的 <strong>设置 → 系统 → 声音 → 输入</strong> 选中麦克风。对着它讲话，先看系统的输入电平是否变化。检查耳机线控、麦克风杆和硬件静音键。</li>
 <li>打开 <strong>设置 → 隐私和安全性 → 麦克风</strong>。Windows 10 在 <strong>隐私 → 麦克风</strong>。确认已允许麦克风访问和桌面应用访问。</li>
-<li>回到小小领航员，点 <strong>领航员 → 语音输入</strong>，保留本地 SenseVoice，选择刚才的 <strong>麦克风</strong>。点 <strong>测电平 2 秒</strong> 后马上说话。条形电平有变化就说明收到了声音，无需追求图中数值。</li>
+<li>回到小小领航员，点 <strong>领航员 → 语音输入</strong>，保留本地 SenseVoice，选择刚才的 <strong>麦克风</strong>。点 <strong>测电平 2 秒</strong> 后马上说话。条形电平有变化就说明收到了声音。</li>
 <li>点 <strong>试录转写 2 秒</strong> 后马上清楚地说「只换左侧轮胎」。不用按说话键。等结果显示，特别核对「只」「左侧」。这次录音只在本机处理。</li>
 <li>没有文字时，先看峰值。没电平就换输入设备，有电平就靠近麦克风，避开风扇和游戏外放，再说一次短句。方向或数字经常错，先保留进站控制关闭。</li>
 </ol>
-<figure><a class="screenshot" href="assets/guide/asr.png" aria-label="放大查看，语音输入示例，左下角有试录结果和预检入口，右侧是说话键与监听设置"><img src="assets/guide/asr.png" alt="语音输入示例，左下角有试录结果和预检入口，右侧是说话键与监听设置" width="1179" height="755"></a><figcaption>语音输入示例，左下角有试录结果和预检入口，右侧是说话键与监听设置</figcaption></figure>
+<figure><a class="screenshot" href="assets/guide/asr.png" aria-label="放大查看，语音输入示例，左侧可选麦克风、测电平和试录，右侧是说话键与监听设置"><img src="assets/guide/asr.png" alt="语音输入示例，左侧可选麦克风、测电平和试录，右侧是说话键与监听设置" width="1240" height="910"></a><figcaption>语音输入示例，左侧可选麦克风、测电平和试录，右侧是说话键与监听设置</figcaption></figure>
 <h3 id="绑定说话键">绑定说话键</h3>
 <p>PTT 是「按住说话」。默认是键盘右侧的 <code>Ctrl</code>。只选一种自己顺手、不会与 iRacing 语音、换挡或其他软件冲突的按键。</p>
 <ul>
@@ -228,7 +228,7 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 <h2 id="05-只预检不执行"><span><span class="mono">05</span> 只预检不执行</span></h2>
 <ol>
 <li>在刚才的转写结果旁点 <strong>用这段文字预检 ↗</strong>。没有麦克风时，直接点 <strong>工具 → 文字试问</strong>，选中「提问内容」里的原文，换成 <code>只换左侧轮胎</code>。</li>
-<li>看内容是否完全正确，手动输入或改过文字就点 <strong>预检链路</strong>。先看「问答与指令预检」，再看 AI 和语音合成状态。</li>
+<li>看内容是否完全正确，手动输入或改过文字就点 <strong>本地预检</strong>。先看「问答与指令预检」，再看 AI 和语音合成状态。</li>
 <li>如果「允许语音改车」保持关闭，看到 <strong>进站控制未启用</strong> 和 <strong>当前无法执行</strong> 正是这次练习的预期结果。软件认出了指令，权限保护也在工作。到这里停下。</li>
 </ol>
 <figure><a class="screenshot" href="assets/guide/debug.png" aria-label="放大查看，「只换左侧轮胎」属于进站操作。未开启改车权限时，按钮显示「当前无法执行」"><img src="assets/guide/debug.png" alt="「只换左侧轮胎」属于进站操作。未开启改车权限时，按钮显示「当前无法执行」" width="1179" height="746"></a><figcaption>「只换左侧轮胎」属于进站操作。未开启改车权限时，按钮显示「当前无法执行」</figcaption></figure>
@@ -242,7 +242,7 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 </tr>
 </thead>
 <tbody><tr>
-<td>测电平、试录转写、预检链路</td>
+<td>测电平、试录转写、本地预检</td>
 <td>检查输入或处理方式，不调用大模型，不向游戏发送进站指令</td>
 </tr>
 <tr>
@@ -250,7 +250,7 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 <td>重新读取比赛数据，用本地规则作答。选了云端语音时，播报文本仍会发给语音服务</td>
 </tr>
 <tr>
-<td>发送并播报</td>
+<td>发送给模型并播报</td>
 <td>真正处理问题，可能向所配模型和云端语音服务发送请求并计费</td>
 </tr>
 <tr>
@@ -263,19 +263,20 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 <p><strong>要使用完整的 AI 工程师功能，请接入大模型并开启「启用 AI 工程师」。</strong> 可以选择云端服务，也可以先在本机用 <a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/guide/api-setup.md#2-%E6%8E%A5%E5%85%A5%E9%97%AE%E7%AD%94%E6%A8%A1%E5%9E%8B">Ollama 部署模型</a>，再接入小小领航员。全新安装时，AI 工程师默认关闭。</p>
 <p>接入后，在有比赛数据时试问「分析我最近的比赛节奏」。要比较赛段用时，还需要有效圈和官方分段。普通问题的本地匹配分低于 55 分时，也会转交给可用的模型。</p>
 <p>只想先问「油还够跑几圈」等常用问题，可以直接去<a href="#07-练习赛第一次问答">练习赛第一次问答</a>。</p>
+<p><strong>问答方式</strong> 默认为「本地优先」。想让每次有效的语音和文字提问都优先请求模型，启用 AI 工程师后选择「全部问答优先走 LLM」，再点「保存模型设置」。问题文字和相关比赛数据会送到所选服务，可能增加费用与等待时间。模型不可用时，有可靠读数的问题会标明已回退本地。缺数据或触及安全限制时，软件可能要求补充或拒答。试录、文字预检、进站操作和此模式下的主动提醒仍在本机。</p>
 <h3 id="以-deepseek-为例填一次">以 DeepSeek 为例填一次</h3>
 <ol>
 <li>打开 <a href="https://platform.deepseek.com/api_keys">DeepSeek 开放平台</a>，登录，在 API keys 页面创建并复制密钥。先看账户的可用额度和计费规则。模型服务的 API Key 是给程序用的密钥，请勿填写登录密码，也别发给其他人。</li>
-<li>回到软件，打开 <strong>领航员 → AI 工程师 → 大模型接入</strong>。把 <strong>启用 AI 工程师</strong> 设为 <strong>开启</strong>，<strong>思考模式</strong> 先选关闭。</li>
+<li>回到软件，打开 <strong>领航员 → AI 工程师</strong>。把 <strong>启用 AI 工程师</strong> 设为 <strong>开启</strong>，<strong>思考模式</strong> 先选关闭。</li>
 <li><strong>服务预设</strong> 选 <strong>DeepSeek</strong>。确认 <strong>接口地址</strong> 为 <code>https://api.deepseek.com</code>。模型名用服务商当前提供、该账号有权限的对话模型 ID。截图里的浅色字只是提示，版本预填名也可能过期。</li>
 <li><strong>最后</strong>粘贴 API Key，别带引号、空格或 <code>Bearer</code> 前缀。点 <strong>保存模型设置</strong>。换过服务商或接口地址，要重新核对目标地址并填写对应密钥。</li>
 <li>不确定模型名时，先保存预设和密钥，点 <strong>拉取模型</strong>。在下拉框选一个可用对话模型，<strong>再保存一次</strong>。这里获取的是名称清单，不会下载大模型。若服务不提供列表，照它的文档手填。</li>
 <li>点 <strong>测试连接</strong>。看到「连通，往返 … ms」后，核对地址和模型名。这个短请求只验证连通性。再用<a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/guide/api-setup.md#3-%E7%94%A8%E7%9C%9F%E5%AE%9E%E9%97%AE%E9%A2%98%E9%AA%8C%E8%AF%81%E4%B8%80%E9%81%8D">模型分析问题</a>验证回答。</li>
 </ol>
-<figure><a class="screenshot" href="assets/guide/ai.png" aria-label="放大查看，AI 工程师尚未启用时的界面，先选服务和地址，填完密钥再保存"><img src="assets/guide/ai.png" alt="AI 工程师尚未启用时的界面，先选服务和地址，填完密钥再保存" width="1179" height="833"></a><figcaption>AI 工程师尚未启用时的界面，先选服务和地址，填完密钥再保存</figcaption></figure>
-<p><strong>首次从旧版升级</strong>时，请重新输入一次问答密钥并保存。Windows 会为当前用户加密保存。选择「直接退出」后重新打开，看到「已配置，留空不修改」就表示可以继续使用。输入框会隐藏原文。</p>
+<figure><a class="screenshot" href="assets/guide/ai.png" aria-label="放大查看，AI 工程师尚未启用时的界面，先选服务和地址，填完密钥再保存"><img src="assets/guide/ai.png" alt="AI 工程师尚未启用时的界面，先选服务和地址，填完密钥再保存" width="1240" height="910"></a><figcaption>AI 工程师尚未启用时的界面，先选服务和地址，填完密钥再保存</figcaption></figure>
+<p><strong>从 v2.0.1 或更早版本升级</strong>时，请重新输入一次问答密钥并保存。Windows 会为当前用户加密保存。选择「直接退出」后重新打开，看到「已配置，留空不修改」就表示可以继续使用。输入框会隐藏原文。</p>
 <p>要移除本机记录，点「清除已保存的密钥」并确认。切换服务商或修改接口地址并保存也会清除旧密钥。云端语音密钥仍只在当前进程有效。详见<a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/guide/v2.0.2-ai-key.md">保存和清除密钥</a>和<a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/guide/api-setup.md#5-%E9%87%8D%E5%90%AF%E5%90%8E%E8%87%AA%E5%8A%A8%E8%AF%BB%E5%8F%96%E5%AF%86%E9%92%A5">环境变量设置</a>。</p>
-<p><strong>哪些操作会联网？</strong> 测试连接、实际提问和云端试听可能产生费用。转给云端模型时，问题文字和相关比赛数据会发往所配服务。用本地识别时录音在本机处理。换用云端播报时，待朗读的文字会发给语音服务。启用 DeepSeek 后，部分主动赛事提醒也可能请求模型。想只用本地功能，关闭 AI 并保留本地 ZipVoice。</p>
+<p><strong>哪些操作会联网？</strong> 测试连接、实际提问和云端试听可能产生费用。转给云端模型时，问题文字和相关比赛数据会发往所配服务。用本地识别时录音在本机处理。换用云端播报时，待朗读的文字会发给语音服务。本地优先模式接入 DeepSeek 时，部分主动赛事提醒也可能请求模型。想只用本地功能，关闭 AI 并保留本地 ZipVoice。</p>
 <p>其他服务的填写示例见<a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/guide/api-setup.md#2-%E6%8E%A5%E5%85%A5%E9%97%AE%E7%AD%94%E6%A8%A1%E5%9E%8B">问答模型接入</a>，包括本地 Ollama、火山方舟和自定义接口。想换成豆包等声音，再看<a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/guide/api-setup.md#4-%E6%8D%A2%E6%88%90%E4%BA%91%E7%AB%AF%E5%A3%B0%E9%9F%B3">云端语音设置</a>。一次只换一项，出错时容易找到原因。</p>
 <h2 id="07-练习赛第一次问答"><span id="on-track"><span class="mono">07</span> 练习赛第一次问答</span></h2>
 <h3 id="先确认读到的是自己的车">先确认读到的是自己的车</h3>
@@ -286,9 +287,9 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 <li>如果所有数据都空着，先确认已经上车、游戏仍在运行。若油量已经读到，接着验证文字问答。只练进站的用户可以跳到<a href="#09-设置下一次进站">第 09 节</a>。</li>
 </ol>
 <h3 id="第一次先打字">第一次先打字</h3>
-<p>点 <strong>工具 → 文字试问</strong>，在「提问内容」输入 <strong>我还剩多少升油？</strong> 点 <strong>预检链路</strong>。核对右侧的油量和左侧的本地匹配分，点 <strong>本地回答并播报</strong> 或 <strong>获取本地回答</strong>。即使 AI 工程师关闭，也可以问这句话。</p>
+<p>以下演练使用默认的「本地优先」。点 <strong>工具 → 文字试问</strong>，在「提问内容」输入 <strong>我还剩多少升油？</strong> 点 <strong>本地预检</strong>。核对右侧的油量和左侧的本地匹配分，点 <strong>本地回答并播报</strong> 或 <strong>获取本地回答</strong>。即使 AI 工程师关闭，也可以问这句话。</p>
 <p><strong>成功标志</strong>是能看到一句与当前油量相符的回答，开启播报时耳机里也能听到。没有读数就先看游戏连接和提示，有文字但没声音就回<a href="#03-先让耳机出声">耳机试听</a>。不要同时改麦克风、接口和耳机。</p>
-<p>有了稳定油耗后，输入 <strong>还剩多少油，够跑几圈</strong>，点 <strong>预检链路</strong>。下面的 99 分表示问法匹配程度。剩余油量是当前读数，续航圈数由油耗估算。</p>
+<p>有了稳定油耗后，输入 <strong>还剩多少油，够跑几圈</strong>，点 <strong>本地预检</strong>。下面的 99 分表示问法匹配程度。剩余油量是当前读数，续航圈数由油耗估算。</p>
 <figure><a class="screenshot" href="assets/guide/offline-qa.png" aria-label="放大查看，v2.0.1 文字试问预检，模拟油量 18.4 升，预计还能跑 13 圈。仅预检不会播报或改车"><img src="assets/guide/offline-qa.png" alt="v2.0.1 文字试问预检，模拟油量 18.4 升，预计还能跑 13 圈。仅预检不会播报或改车" width="1180" height="960"></a><figcaption>v2.0.1 文字试问预检，模拟油量 18.4 升，预计还能跑 13 圈。仅预检不会播报或改车</figcaption></figure>
 <h3 id="然后再开口">然后再开口</h3>
 <ol>
@@ -358,26 +359,14 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 <p>软件按 iRacing 提供的赛段边界计算用时。先<a href="#06-接入-ai-工程师">接入大模型</a>并跑出几个有效圈，再问「我上一圈哪一段慢」。刚出站、进维修区、样本不足，或对比车条件不合适时，未必能得到差值。它能报某个赛段的时间差，无法据此判断具体弯道、刹车点或走线原因，也不会一次念完整份分段清单。</p>
 <h3 id="主动赛事无线电">主动赛事无线电</h3>
 <p>默认开启。保持播放开启且本地 ZipVoice 就绪后，上车就位时可能听到问候。正赛还有邻车距离趋势、半程和方格旗提醒。换了邻车、数据不足或正在处理提问时，某次提醒可能跳过。<strong>试听里的「黄旗警告」是固定示例台词。</strong> 按键问答、主动提醒、无线电音效和游戏自带 Spotter 可以分别设置。</p>
-<p>想保留问答但关闭主动提醒，按下面步骤做。</p>
-<ol>
-<li>直接退出软件。按 <code>Win + R</code> 输入 <code>%LOCALAPPDATA%\LittleNavigator</code>，回车。将 <code>config.local.yaml</code> 复制一份作备份，再用记事本打开原文件。</li>
-<li>搜索 <code>proactive_radio</code>。如果已经有这一段，只改它下面的 <code>enabled</code>。如果没有，在文件末尾另起一行加入下方两行。第一行顶格，第二行开头是两个空格。不要改到其他段里的同名开关。</li>
-</ol>
-<pre><code class="language-yaml">proactive_radio:
-  enabled: false
-</code></pre>
-<ol start="3">
-<li>保存并重启。文件还不存在时，用记事本「另存为」，类型选「所有文件」，编码选 UTF-8，文件名写 <code>config.local.yaml</code>，避免多出 <code>.txt</code>。</li>
-<li>回 <strong>语音播报 → 输出设备与音量</strong> 查看主动赛事无线电状态。要恢复就把这一项改回 <code>true</code> 并重启。配置报错时，退出后用备份还原再试。</li>
-</ol>
-<p>想听游戏原有事件触发的中文 Spotter，见<a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/guide/spotter-install.md">独立预录语音包</a>。它是可选附件，使用小小领航员无需先装它。</p>
+<p>打开 <strong>语音播报 → 输出设备与音量 → 主动赛事提醒</strong>，选择 <strong>关闭</strong>。修改后自动保存，不用重启。要恢复提醒，选 <strong>开启</strong>。按键提问和无线电音效不受这个开关影响。</p>
 <h2 id="09-设置下一次进站"><span><span class="mono">09</span> 设置下一次进站</span></h2>
 <p><strong>只想看轮位就不用授权。</strong> 在控制台「下次进站」或 <strong>进站控制 → 游戏中的服务勾选</strong> 看 GT3 线稿。图上的左前 FL、右前 FR、左后 RL、右后 RR 按车辆自身的方向标示。它显示下一次进站的勾选情况，点击轮位不会换胎。「未读到」时请打开 iRacing 自己的进站黑框核对。</p>
 <figure><a class="screenshot" href="assets/guide/pit.png" aria-label="放大查看，进站控制示例，允许语音改车为关闭，下方仍能读取游戏原有的四轮勾选"><img src="assets/guide/pit.png" alt="进站控制示例，允许语音改车为关闭，下方仍能读取游戏原有的四轮勾选" width="1179" height="803"></a><figcaption>进站控制示例，允许语音改车为关闭，下方仍能读取游戏原有的四轮勾选</figcaption></figure>
 <h3 id="第一次只在练习赛操作">第一次只在练习赛操作</h3>
 <ol>
 <li>保持停车，打开游戏里查看轮胎服务的黑框，记住原来四个轮位的选择。需要恢复时可以按这份记录手动改回。</li>
-<li>在 <strong>文字试问</strong> 输入 <code>只换左侧轮胎</code>，点 <strong>预检链路</strong>，核对它归在进站控制。只想演练，到此为止。</li>
+<li>在 <strong>文字试问</strong> 输入 <code>只换左侧轮胎</code>，点 <strong>本地预检</strong>，核对它归在进站控制。只想演练，到此为止。</li>
 <li>确实要操作时，去 <strong>进站控制</strong>，将 <strong>允许语音改车</strong> 设为 <strong>开启</strong>，<strong>执行后回读确认</strong> 保持 <strong>读取游戏状态确认（推荐）</strong>，点 <strong>保存进站设置</strong>。无需开启 AI。</li>
 <li>回 <strong>文字试问</strong> 重新预检同一句。确认已连接真实练习会话，再点 <strong>执行并播报（更改进站设置）</strong>。这一步会改变游戏里的服务选择。</li>
 <li>对照游戏黑框和控制台。目标是 <strong>左前、左后勾选，右前、右后取消</strong>。检查全部四轮，别只听语音。若没确认成功，先看黑框再决定如何处理，避免重复发送。</li>
@@ -434,18 +423,19 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 <h2 id="11-赛后复盘和导出日志"><span><span class="mono">11</span> 赛后复盘和导出日志</span></h2>
 <h3 id="查一条没有答好的问题">查一条没有答好的问题</h3>
 <ol>
-<li>打开 <strong>比赛 → 问答记录</strong>。按时间找到那次提问，必要时切到 <strong>未能回答</strong> 或 <strong>已拦截</strong>。点开记录，核对原话、回答和处理方式。</li>
+<li>打开 <strong>比赛 → 问答记录</strong>。点「刷新记录」，在搜索框输入提问或回答中的关键词，必要时切到 <strong>未能回答</strong> 或 <strong>已拦截</strong>。点开记录，核对原话、回答和处理方式。</li>
 <li>原话错了，回 <strong>语音输入</strong>。原话对但缺读数，回游戏核对会话和样本。AI 超时或语音失败，先分别测试连接和本地试听。</li>
 <li><strong>诊断统计</strong> 按最近最多 1000 条问答统计。偶尔一次很慢就看单条记录。持续变慢再看平均响应和耗时分布。</li>
 </ol>
-<figure><a class="screenshot" href="assets/guide/log.png" aria-label="放大查看，问答记录示例，左侧是筛选项，右上角可以导出日志"><img src="assets/guide/log.png" alt="问答记录示例，左侧是筛选项，右上角可以导出日志" width="1179" height="369"></a><figcaption>问答记录示例，左侧是筛选项，右上角可以导出日志</figcaption></figure>
+<figure><a class="screenshot" href="assets/guide/log.png" aria-label="放大查看，问答记录示例，可搜索、筛选和刷新记录，右上角可以导出日志"><img src="assets/guide/log.png" alt="问答记录示例，可搜索、筛选和刷新记录，右上角可以导出日志" width="1240" height="910"></a><figcaption>问答记录示例，可搜索、筛选和刷新记录，右上角可以导出日志</figcaption></figure>
 <h3 id="保存有用的回答">保存有用的回答</h3>
 <p>赛节结束、软件空闲后，打开 <strong>AI 工程师 → 赛后复盘</strong>。把答案和当时的数据对照。确认正确再点 <strong>正确，入库</strong>，答错选 <strong>错误</strong>，不实用选 <strong>没帮助</strong>。没有用过 AI 时，这里可能为空。</p>
 <p>提取动态回答模板时，软件可能再次请求模型。看到保存成功才算入库。「未通过校验，未入库」表示这条没有存进去。以后命中「学习库」表示复用了本地记录。需要清理前，先备份数据，再打开 <strong>AI 工程师 → 学习库维护</strong> 核对范围。</p>
 <h3 id="反馈问题时给哪些信息">反馈问题时给哪些信息</h3>
-<p>点 <strong>问答记录 → 导出日志</strong>。看到「日志已导出」后，按提示打开目录。默认安装版可按 <code>Win + R</code> 输入 <code>%LOCALAPPDATA%\LittleNavigator\日志导出</code>，找最新的 <code>LittleNavigator-logs-*.zip</code>。导出只在电脑上生成文件。</p>
+<p>在 <strong>工具 → 反馈问题</strong> 写下操作和现象，点「检查并预览」。v2.1.0 只在本机检查并允许复制文字，显示「未发送」。不要填写姓名、联系方式、密钥或文件路径。复制后再检查一遍，关闭窗口不会清空系统剪贴板。</p>
+<p>如果需要自己排查，可点 <strong>问答记录 → 导出日志</strong>。看到「日志已保存到本机」后，按提示打开目录。默认安装版可按 <code>Win + R</code> 输入 <code>%LOCALAPPDATA%\LittleNavigator\日志导出</code>，找最新的 <code>LittleNavigator-logs-*.zip</code>。导出只在电脑上生成文件。</p>
 <p>压缩包可能含提问、回答、系统环境、设备名和本机路径。<strong>不要直接公开整包日志或配置文件。</strong> 先查看内容，遮住姓名、路径、密钥、私人服务地址和其他个人信息，保留必要片段。普通问题可按下面的示例写到 <a href="https://github.com/xxushengcchen/LittleNavigator/issues">GitHub Issues</a>。安全漏洞请按<a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/SECURITY.md">安全策略</a>私下报告。</p>
-<pre><code class="language-text">版本和系统  小小领航员 v2.0.2，Windows 11 x64，安装版
+<pre><code class="language-text">版本和系统  小小领航员 v2.1.0，Windows 11 x64，安装版
 使用环境    真实练习赛，停车，USB 耳机，本地 Estara，语音改车关闭
 出现时间    当地时间 19 点 32 分左右
 复现步骤    语音播报 → 黄旗警告 → 合成并试听
@@ -540,6 +530,10 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 <tr>
 <td>听到「暂时答不了，请换个说法」</td>
 <td>在文字试问点示例。普通问题匹配分低于 55 且没有可用模型时，会提示换个说法。缺数据时另查游戏连接和样本</td>
+</tr>
+<tr>
+<td>主窗口和悬浮窗同时白屏</td>
+<td>先等窗口自动恢复。无响应时按 Alt + F4。反复出现恢复提示时可选择退出，重新启动。未保存的输入可能丢失</td>
 </tr>
 <tr>
 <td>AI 未配置，重启前还好好的</td>
@@ -654,10 +648,12 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 </tr>
 </tbody></table>
 <p>安装版设置了 <code>LITTLE_NAVIGATOR_DATA_DIR</code> 时，使用指定的绝对目录。旧便携版默认把个人数据放在程序所在目录。实际路径也可能受自定义配置影响。</p>
-<p><a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/README.md">文档目录</a> · <a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/releases/v2.0.2.md">版本说明</a> · <a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/INSTALLER-EULA.md">安装包许可</a> · <a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/LICENSE-CHANGE.md">当前源码与历史版本的许可区别</a></p>
+<p><a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/README.md">文档目录</a> · <a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/releases/v2.1.0.md">版本说明</a> · <a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/INSTALLER-EULA.md">安装包许可</a> · <a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/LICENSE-CHANGE.md">当前源码与历史版本的许可区别</a></p>
 <p>小小领航员是独立项目，与 iRacing 官方无关。涉及发车、进站和比赛策略时，以游戏提示和实际读数为准。</p>
       <section aria-labelledby="versions">
         <h2 id="versions">版本记录</h2>
+        <h3 class="mono" id="v2-1-0">v2.1.0</h3>
+        <p>日间窗口增加外框，主窗口和悬浮窗遇到浏览器故障会尝试恢复。改进轻声识别，增加问答记录搜索与主动赛事提醒开关。<a href="#06-接入-ai-工程师">设置问答方式</a>可让普通问题优先交给模型。反馈入口支持本机检查和复制，未开通邮件发送。</p>
         <h3 class="mono" id="v2-0-2">v2.0.2</h3>
         <p>修复重启后问答密钥丢失的问题。升级后，请在「AI 工程师」里重新输入一次 API Key 并保存。可随时清除本机记录。<a href="#06-接入-ai-工程师">查看设置步骤</a></p>
         <h3 class="mono" id="v2-0-1">v2.0.1</h3>

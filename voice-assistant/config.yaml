@@ -74,6 +74,7 @@ car_control:
 #  硬上限：timeout_s <= 3.0，tts.timeout_s <= 2.5，max_tokens <= 300，max_answer_chars <= 60。
 ai:
   enabled: false
+  llm_first: false         # 开启后主动问答优先调用模型，失败时回退到可用的本地读数
   thinking_mode: "off"     # off=关闭思考（默认最快）| low=最低思考强度
   provider: "custom"       # 仅用于界面预填
   base_url: ""

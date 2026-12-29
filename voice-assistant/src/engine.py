@@ -14,6 +14,7 @@ import functools
 import json
 import math
 import pathlib
+import re
 import sys
 import threading
 import time
@@ -23,7 +24,8 @@ from typing import Any, Callable, NamedTuple
 from . import car_control, command_match, fuel_qa, qa_confidence, qa_library, race_intent, race_qa
 from . import config as cfg_mod
 from . import telemetry
-from .ai_pipeline import AiPipeline, should_engage
+from .ai_pipeline import AiPipeline, AiResult, should_engage
+from .http_transport import url_contains_credentials
 from .local_answer import Answer
 from .player import Player
 from .proactive_radio import ProactiveRadio
@@ -76,8 +78,24 @@ def _catalog_query(key: str, variant: int = 0) -> _LocalQuery:
     return _LocalQuery("local_info", key, label, functools.partial(qa_library.answer, variant=variant))
 
 
-def _local_query(text: str, previous: str = "") -> _LocalQuery | None:
+def _proposal(text: str, previous: str = "") -> qa_confidence.Proposal:
     proposal = qa_confidence.propose(text, previous)
+    if proposal.accepted and proposal.method != "catalog":
+        # 组合句不能在模型失败时只答一项，或把不同指标误当成同一组读数。
+        parts = [p.strip() for p in re.split(r"[，,。？！!?；;\n]|然后|顺便|另外", text) if p.strip()]
+        if len(parts) >= 2:
+            keys = {item.key for part in parts if re.search("几|多少|哪|多远|多久|如何|怎么", part)
+                    and (item := qa_confidence.propose(part)).accepted}
+            pair = qa_library.PAIRS.get(proposal.key)
+            if proposal.key == "both_fuel" and re.search("续航|还能跑|能跑几圈", text):
+                return proposal
+            if len(keys) > 1 and (not pair or keys != set(pair[1:3])):
+                return qa_confidence.Proposal(method="ambiguous")
+    return proposal
+
+
+def _local_query(text: str, previous: str = "") -> _LocalQuery | None:
+    proposal = _proposal(text, previous)
     return _catalog_query(proposal.key, proposal.variant) if proposal.accepted else None
 
 
@@ -105,6 +123,7 @@ def exclusive(fn):
 
 class Assistant:
     _previous_local: qa_library.Previous | None = None
+    _question_turn = 0
     _ai_epoch = 0
     _pit_epoch = 0
     _simulated = False
@@ -215,7 +234,7 @@ class Assistant:
                 cfg, store=store, out=self.out, player=self.player,
                 snapshot_provider=lambda: self.snapshot(),
                 on_live=self._on_ai_answer,
-                on_cancel=self._on_ai_cancel,
+                # _ask_ai 在确认仍是同一轮提问后更新取消状态。
                 tts=self.tts,
             )
         except Exception as exc:   # noqa: BLE001
@@ -257,16 +276,21 @@ class Assistant:
         return self.tts_preview(voice if voice in cfg_mod.LOCAL_TTS_VOICES else "naidou")
 
     def _ai_blocker(self):
-        if self.ai is None:
+        ai = self.ai
+        if ai is None:
             return "请先在「AI 工程师」页面配置并启用大模型。"
-        if not self.ai.available:
+        if not ai.available:
             return ("模型连续超时，已暂时熔断。30 秒后可重试，或测试连接恢复。"
-                    if self.ai.breaker.should_skip()
+                    if ai.breaker.should_skip()
                     else "请在「AI 工程师」页面填写完整的接口地址、模型名和 API Key。")
         return None
 
-    def _local_refusal(self, rec, reason, text=LOW_CONFIDENCE_TEXT):
-        rec.update(ok=False, layer="ai_unconfigured", reason=reason, text=text, ai_eligible=False)
+    def _llm_first(self) -> bool:
+        ai = getattr(self, "cfg", {}).get("ai") or {}
+        return bool(ai.get("enabled") and ai.get("llm_first"))
+
+    def _local_refusal(self, rec, reason, text=LOW_CONFIDENCE_TEXT, *, layer="ai_unconfigured"):
+        rec.update(ok=False, layer=layer, reason=reason, text=text, ai_eligible=False)
         self._live(state="answer", answer=text, error="")
         print(f"  ↩ {text}（{reason}）", file=self.out)
         rec["refusal_spoken"] = self._play_tts(self._refusal_tts(), text)
@@ -304,6 +328,8 @@ class Assistant:
         self.cfg = cfg
         if ai_changed:
             self.cancel_ai()
+            if isinstance(self.ai, AiPipeline):
+                self.ai.retired.set()
             release = self.begin_user_radio()
             if release is not None:
                 release()
@@ -382,7 +408,8 @@ class Assistant:
 
     def ai_status(self) -> dict:
         tts_st = self.tts_status()
-        if self.ai is None:
+        ai = self.ai
+        if ai is None:
             return {
                 "enabled": False,
                 "available": False,
@@ -393,7 +420,8 @@ class Assistant:
             }
         return {
             "enabled": True,
-            **self.ai.status(),
+            **ai.status(),
+            "llm_first": self._llm_first(),
             "tts": tts_st["adapter"],
             "tts_ready": tts_st["ready"],
         }
@@ -412,6 +440,7 @@ class Assistant:
         extra = dict(extra or {})
         capture = extra.pop("_capture", {})  # 不把临时场次校验信息写入日志。
         clean = (text or "").strip()
+        self._question_turn += 1
         previous, self._previous_local = self._previous_local, None
         self.set_heard(clean)
         self._live(state="thinking", answer="", error="")
@@ -471,12 +500,12 @@ class Assistant:
             self._log(self.miss_log, rec)
             return rec
 
-        # 5) 只读查询在进站与安全校验之后处理。命中后即使数据不足也不交给模型猜。
+        # 5) 模型优先也不能让模型猜缺失、过期或越界的数据。
         # 追问只继承同一输入通道、同一场次的查询类型。所有读数重新取同一帧。
         pending = previous if previous and qa_library.follow_up(clean, previous.key) else None
         current = self.snapshot() if pending else None
         context = pending.key if pending and pending.valid(current, source) else ""
-        proposal = qa_confidence.propose(clean, context)
+        proposal = _proposal(clean, context)
         rec.update(proposal.trace())
         if current is None and (proposal.accepted or capture):
             current = self.snapshot()
@@ -490,21 +519,12 @@ class Assistant:
                 result = Answer("这条提问已过期，请重新提问。", "unavailable")
             else:
                 result = query.resolve(query.intent, snap)
-            key = f"fuel_{query.intent}" if query.layer == "local_fuel" else query.intent
-            rec.update({"layer": query.layer, "kind": QueryKind.KNOWN.value,
-                        "intent": key, "ai_eligible": False,
-                        "ok": result.status == "answered", "text": result.text,
-                        "local_status": result.status})
-            if query.layer == "local_fuel":
-                rec["fuel_status"] = result.status
-            if not rec["ok"]:
-                rec["reason"] = result.text
-            elif key in qa_library.LABELS:
-                self._previous_local = qa_library.Previous(
-                    key, source, snap.session_id, snap.connection_epoch, time.monotonic())
-            self._speak_text(result.text)
-            self._log(self.qa_log if rec["ok"] else self.miss_log, rec)
-            return rec
+            if self._llm_first() and result.status == "answered":
+                if not (reason := self._ai_blocker()):
+                    rec.update(kind=QueryKind.KNOWN.value, _local_variant=proposal.variant)
+                    return self._queue_ai(rec)
+                rec.update(ai_fallback=True, reason=reason)
+            return self._finish_local(rec, query, snap, result)
 
         # 6) 未达到本地分界点时，仅转交原句，不提供低分猜测或其遥测答案。
         if expired:
@@ -522,13 +542,37 @@ class Assistant:
         if reason := self._ai_blocker():
             return self._local_refusal(rec, reason)
 
-        if source == "voice":
+        return self._queue_ai(rec)
+
+    def _queue_ai(self, rec: dict) -> dict:
+        if rec["source"] == "voice":
             cue = getattr(self.player, "radio_cue", None)
             if isinstance(cue, tuple) and self.player.play_cue_async(*cue):
                 rec["_skip_start_beep"] = True
         rec.update({"ok": False, "layer": "ai_pending", "ai_eligible": True,
+                    "_pending_epoch": self._ai_epoch, "_pending_turn": self._question_turn,
                     "reason": "已转交 AI 比赛工程师处理"})
         self._live(state="thinking", answer="", error="")
+        return rec
+
+    def _remember_local(self, rec, snap):
+        key = rec.get("local_candidate")
+        if key in qa_library.LABELS:
+            self._previous_local = qa_library.Previous(
+                key, rec["source"], snap.session_id, snap.connection_epoch, time.monotonic())
+
+    def _finish_local(self, rec, query, snap, result):
+        rec.update(layer=query.layer, kind=QueryKind.KNOWN.value,
+                   intent=rec["local_candidate"], ai_eligible=False,
+                   ok=result.status == "answered", text=result.text, local_status=result.status)
+        if query.layer == "local_fuel":
+            rec["fuel_status"] = result.status
+        if rec["ok"]:
+            self._remember_local(rec, snap)
+        else:
+            rec["reason"] = result.text
+        self._speak_text(result.text)
+        self._log(self.qa_log if rec["ok"] else self.miss_log, rec)
         return rec
 
     # ------------------------------------------------------------------ 改车
@@ -601,6 +645,10 @@ class Assistant:
             if (capture.get("session") != s.session_id
                     or capture.get("connection") != s.connection_epoch):
                 return "已切换场次或重新连接，旧进站口令已取消。"
+            if capture.get("ptt_clipped"):
+                return "录音首尾可能被截断，进站指令未执行。按下稍等再说，整句说完再松开。"
+            if capture.get("ptt_uncertain"):
+                return "两次语音识别的进站操作不一致，未执行。请完整重说一次。"
             released = capture.get("released_at", capture["captured_at"])
             if check_age and time.monotonic() - released > 5.:
                 return "进站口令等待超过五秒，已取消，请重说。"
@@ -704,8 +752,9 @@ class Assistant:
                extra: dict[str, Any] | None = None) -> dict:
         with self.user_radio():
             if not self._ai_request_lock.acquire(blocking=False):
-                return {"q": text, "ok": False, "layer": "ai_busy",
-                        "reason": "上一条工程师回答尚未结束"}
+                reason = "上一条工程师回答尚未结束，请稍后重试"
+                self._live(state="error", answer="", error=reason)
+                return {"q": text, "ok": False, "layer": "ai_busy", "reason": reason}
             try:
                 return self._ask_ai(text, kind, intent, rule_ok, source=source, extra=extra)
             finally:
@@ -720,21 +769,24 @@ class Assistant:
                      "kind": kind.value}
         rec.pop("ai_eligible", None)
         skip_start_beep = rec.pop("_skip_start_beep", False) is True
+        pipeline = self.ai
+        epoch = rec.pop("_pending_epoch", self._ai_epoch)
+        turn = rec.pop("_pending_turn", self._question_turn)
+        variant = rec.pop("_local_variant", None)
         handoff = "local_confidence" in rec and rec.get("layer") == "ai_pending"
         if handoff:
-            if reason := self._ai_blocker():
+            if variant is None and (reason := self._ai_blocker()):
                 return self._local_refusal(rec, reason)
             rec.pop("local_status", None)
             rec.pop("fuel_status", None)
-        if self.ai is None:
+        if pipeline is None and variant is None:
             rec.update({"ok": False, "layer": "ai_unconfigured", "reason": "AI 未启用"})
             return rec
-
-        pipeline = self.ai
-        epoch = self._ai_epoch
+        fallback = _catalog_query(rec["local_candidate"], variant) if variant is not None else None
 
         def ai_cancelled() -> bool:
-            return self.ai is not pipeline or self._ai_epoch != epoch
+            return (self.ai is not pipeline or self._ai_epoch != epoch
+                    or self._question_turn != turn)
 
         if not (text or "").strip():
             p("  ✗ 识别文本为空，不请求模型")
@@ -743,26 +795,33 @@ class Assistant:
             self._log(self.miss_log, rec)
             return rec
 
-        self._live(state="thinking", answer="", error="")
+        snap = None
+        failed = False
         try:
             snap = self.snapshot()
             laps = list(getattr(self.derive, "lap_records", []) or [])
-            result = pipeline.handle(
-                text, snap, kind, laps,
-                rule_ok=rule_ok, intent=intent,
-                cancelled=ai_cancelled,
-                **({"skip_learn": True} if handoff else {}),
-                **({"skip_start_beep": True} if skip_start_beep else {}),
-            )
+            if not ai_cancelled() and pipeline is not None:
+                self._live(state="thinking", answer="", error="")
+                question = text
+                if fallback and rec.get("local_match") == "follow_up":
+                    question += f"（追问的是{fallback.label}）"
+                result = pipeline.handle(
+                    question, snap, kind, laps,
+                    rule_ok=rule_ok, intent=intent,
+                    cancelled=ai_cancelled,
+                    **({"skip_learn": True} if handoff or self._llm_first() else {}),
+                    **({"skip_start_beep": True} if skip_start_beep else {}),
+                )
+            else:
+                result = AiResult(reason="AI 已关闭或切换")
         except Exception as exc:   # noqa: BLE001
-            p(f"  ✗ AI 处理异常：{exc}")
-            rec.update({"ok": False, "layer": "ai_error", "reason": f"AI 处理异常：{exc}"})
-            self._live(state="error", answer="", error=f"AI 处理异常：{exc}")
-            self._log(self.miss_log, rec)
-            return rec
+            # 第三方异常可能包含请求头、密钥或整段响应。
+            failed = True
+            result = AiResult(reason=f"AI 处理异常（{type(exc).__name__}），请重试")
 
         if ai_cancelled():
-            self._on_ai_cancel()
+            if self._question_turn == turn:
+                self._on_ai_cancel()
             rec.update({
                 "ok": False,
                 "layer": "ai_cancelled",
@@ -775,12 +834,29 @@ class Assistant:
             self._log(self.miss_log, rec)
             return rec
 
+        if fallback and snap is not None:
+            with self._operation_lock:
+                if not ai_cancelled():
+                    if result.ok:
+                        self._remember_local(rec, snap)
+                    elif not result.checks.get("cancelled") and not result.checks.get("freshness"):
+                        # 不复用请求前的数值。远端失败后取新帧，并防止跨场次或断线重连。
+                        current = self.snapshot()
+                        if (snap.session_id == current.session_id
+                                and snap.connection_epoch == current.connection_epoch):
+                            reading = fallback.resolve(fallback.intent, current)
+                            rec.update(ai_fallback=True, reason=result.reason,
+                                       ai_latency_ms=result.latency_ms)
+                            return self._finish_local(rec, fallback, current, reading)
+
         evidence = result.evidence if isinstance(result.evidence, dict) else {}
         learned_id = evidence.get("learn_entry_id")
         review_id = (learned_id if isinstance(learned_id, str) and learned_id
                      else uuid.uuid4().hex[:12])
         layer = ("ai_learn" if result.source == "learn"
                  else ("ai_model" if result.ok else "ai_refused"))
+        if failed:
+            layer = "ai_error"
         rec.update({
             "layer": layer,
             "ai_source": result.source,
@@ -794,12 +870,16 @@ class Assistant:
             "review_id": review_id,
         })
         if not result.ok:
+            if (self._llm_first() and not result.text and not result.checks.get("cancelled")
+                    and not result.checks.get("freshness")):
+                return self._local_refusal(rec, result.reason, layer=layer)
             rec["reason"] = result.reason
             self._live(state="error", answer="", error=result.reason)
             p(f"  ✗ AI 未给出可用回答：{result.reason}")
             self._log(self.miss_log, rec)
             return rec
 
+        rec.pop("reason", None)
         self._live(state="answer", answer=result.text or "", error="")
         p(f"  ✎ AI（{result.source}）{result.latency_ms}ms：{result.text}")
         self._log(self.qa_log, rec)
@@ -875,11 +955,12 @@ class Assistant:
         tts = ai.get("tts") or {}
         return {
             "enabled": bool(ai.get("enabled")),
+            "llm_first": bool(ai.get("llm_first")),
             "thinking_mode": ai.get("thinking_mode") or "off",
             "thinking_supported": thinking_supported(
                 ai.get("base_url") or "", ai.get("model") or ""),
             "provider": ai.get("provider"),
-            "base_url": ai.get("base_url") or "",
+            "base_url": "" if url_contains_credentials(ai.get("base_url") or "") else ai.get("base_url") or "",
             "model": ai.get("model") or "",
             "api_key_set": bool(ai.get("api_key")),
             "api_key_saved": bool(self.cfg.get("_ai_key_saved")),
@@ -890,7 +971,7 @@ class Assistant:
             "max_answer_chars": ai.get("max_answer_chars"),
             "tts": {
                 "adapter": tts.get("adapter") or "off",
-                "base_url": tts.get("base_url") or "",
+                "base_url": "" if url_contains_credentials(tts.get("base_url") or "") else tts.get("base_url") or "",
                 "model": tts.get("model") or "",
                 "voice": tts.get("voice") or "",
                 "speaker": tts.get("speaker") or "",
@@ -959,13 +1040,20 @@ class Assistant:
         elif kind is QueryKind.OPERATION:
             pre = {"state": "miss", "label": "能力边界拦截", "detail": UNSUPPORTED_OP_TEXT}
             route_target = "safety"
-        elif (proposal := qa_confidence.propose(clean, context)).accepted:
+        elif (proposal := _proposal(clean, context)).accepted:
             query = _catalog_query(proposal.key, proposal.variant)
             result = query.resolve(query.intent, snap)
             kind = QueryKind.KNOWN
             pre = {"state": "hit", "label": f"本地 · {query.label}",
                    "detail": result.text}
             route_target = query.layer
+            if self._llm_first() and result.status == "answered":
+                if blocker := self._ai_blocker():
+                    pre["detail"] = f"{blocker} 将使用本地读数。{result.text}"
+                else:
+                    route_target = "ai"
+                    pre = {"state": "hit", "label": "优先交给 AI 工程师",
+                           "detail": f"执行时请求模型，失败时重新查询本地{query.label}。"}
         elif reason := self._ai_blocker():
             pre = {"state": "miss", "label": "本地拒答", "detail": LOW_CONFIDENCE_TEXT}
             route_target = "ai_unconfigured"
@@ -1078,11 +1166,15 @@ class Assistant:
 
     def close(self):
         self._ai_epoch = getattr(self, "_ai_epoch", 0) + 1
+        if isinstance(getattr(self, "ai", None), AiPipeline):
+            self.ai.retired.set()
         radio = getattr(self, "radio", None)
         if radio is not None:
             radio.close()
         else:
             self.player.stop()
+        if hasattr(self.player, "wait_idle"):
+            self.player.wait_idle()
         self.sampler.close()
         if self.car is not None:
             self.car.close()

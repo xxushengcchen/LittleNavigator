@@ -694,6 +694,15 @@ class OverlayController:
             self._visible = False
             return False
 
+    def page_loaded(self) -> None:
+        """pywebview 在透明窗口每次导航时都会 Show，包括重载和恢复后。"""
+        with self._lock:
+            self._force_transparent()
+            if not self._visible:
+                self._window_call("hide")
+            elif self._layout_mode:
+                self._push_layout_mode(True)
+
 
 # ------------------------------------------------------------------ 热键
 def start_overlay_hotkey(controller: OverlayController,
@@ -1292,51 +1301,43 @@ class TrayIcon:
         self._quit_request()
 
 
-def build_close_prompt(window, svc, ensure_tray, log=print):
-    """窗口被关闭时：叫出页面里的选择框；页面没就绪则退化为托盘/退出。"""
+def build_close_handler(window, svc, log=print):
+    """在原生 UI 线程投递一次关闭询问。失去响应时不能再依赖页面或托盘。"""
+    pending = threading.Event()
 
-    def prompt():
-        if window is None:
-            return
+    def await_prompt(task):
         try:
-            window.show()
-        except Exception:  # noqa: BLE001
-            pass
-        ready = False
-        try:
-            ready = bool(window.evaluate_js('typeof window.__lnClosePrompt === "function"'))
-        except Exception:  # noqa: BLE001
-            ready = False
-        if ready:
-            try:
-                window.evaluate_js("window.__lnClosePrompt()")
+            # 不能在 STA 线程等 WebView2 回调。pywebview.evaluate_js 的内部
+            # 信号量没有截止时间，渲染进程退出时可能永远等不到结果。
+            if task.Wait(1500) and task.Result == "true":
                 return
-            except Exception as exc:  # noqa: BLE001
-                log(f"⚠ 关闭选择框调用失败：{type(exc).__name__}: {exc}")
-        tray = ensure_tray() if ensure_tray is not None else None
-        if tray is not None and getattr(tray, "running", False):
-            try:
-                window.hide()
-                tray.show_balloon("仍在后台运行，双击托盘图标恢复窗口。")
-                return
-            except Exception as exc:  # noqa: BLE001
-                log(f"⚠ 隐藏到托盘失败：{type(exc).__name__}: {exc}")
-        svc.quit_requested = True
-
-    return prompt
-
-
-def build_close_handler(window, svc, prompt, log=print):
-    """pywebview closing 事件的拦截器：返回 False = 取消关闭，先问用户。"""
+            log("[window] 页面未确认关闭询问，直接退出")
+            svc.quit_requested = True
+        except Exception as exc:  # noqa: BLE001
+            log(f"[window] 关闭询问失败：{type(exc).__name__}，直接退出")
+            svc.quit_requested = True
+        finally:
+            pending.clear()
 
     def on_closing(*_args, **_kwargs):
         if getattr(svc, "quit_requested", False):
             return True                     # 真正退出/冒烟测试收尾：允许关闭
+        if pending.is_set() or not window.events.loaded.is_set():
+            svc.quit_requested = True
+            return False
+        pending.set()
         try:
-            threading.Thread(target=prompt, name="close-prompt", daemon=True).start()
+            native = window.native
+            native.Show()
+            task = native.webview.CoreWebView2.ExecuteScriptAsync(
+                '!!(typeof window.__lnClosePrompt === "function" && '
+                '!document.body.classList.contains("ln-close-open") && '
+                'window.__lnClosePrompt())')
+            threading.Thread(target=await_prompt, args=(task,),
+                             name="close-prompt", daemon=True).start()
         except Exception as exc:  # noqa: BLE001
-            log(f"⚠ 关闭拦截失败：{type(exc).__name__}: {exc}")
-            return True
+            log(f"[window] 关闭询问不可用：{type(exc).__name__}，直接退出")
+            svc.quit_requested = True
         return False
 
     return on_closing
@@ -1501,7 +1502,7 @@ def main(argv: list[str] | None = None) -> int:
         while not svc.quit_requested:
             if deadline is not None and time.monotonic() > deadline:
                 smoke_state["timeout"] = True
-                smoke_state["error"] = smoke_state["error"] or                     "窗口 20 秒内没有加载完成"
+                smoke_state["error"] = smoke_state["error"] or "窗口 20 秒内没有加载完成"
                 svc.quit_requested = True
                 break
             time.sleep(0.3)
@@ -1510,11 +1511,15 @@ def main(argv: list[str] | None = None) -> int:
             if target is None:
                 continue
             try:
+                # destroy() 自带 20 秒的 shown 等待。Overlay 创建失败时
+                # 不应让空的子窗口阻断主窗口退出。
+                if target is overlay and not target.events.shown.wait(1):
+                    continue
                 target.destroy()
             except Exception:  # noqa: BLE001
                 pass
 
-    def after_start() -> None:
+    def init_overlay() -> None:
         """GUI 循环起来后：应用 Overlay 原生样式、起热键、跑冒烟测试。"""
         if overlay_controller is not None and overlay is not None:
             try:
@@ -1566,10 +1571,16 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  记录：{smoke_path['path']}")
             finally:
                 svc.quit_requested = True
+
+    def after_start() -> None:
+        # 先允许用户退出，不受 Overlay 句柄获取和初始化阻塞。
+        threading.Thread(target=init_overlay, name="overlay-init", daemon=True).start()
         watch()
 
     try:
         import webview
+        from .webview_health import WebViewHealth
+        webview.settings["ALLOW_FILE_URLS"] = False
         screen = primary_screen_size()
         if screen is None:
             print("⚠ 读不到主屏尺寸，Overlay 交由窗口管理器定位")
@@ -1582,15 +1593,14 @@ def main(argv: list[str] | None = None) -> int:
         controls = WindowControls()
         window = webview.create_window(WEBVIEW_TITLE, url,
             width=1180, height=820, min_size=(900, 650), resizable=True, frameless=True, easy_drag=False,
-            shadow=False, js_api=controls, background_color="#FFFFFF",
+            shadow=True, js_api=controls, background_color="#FFFFFF",
             hidden=bool(args.overlay_smoke_test))
         controls._window = window
         # v1.6.0：Alt+F4 / 任务栏关闭先问用户；真正的退出（quit_requested）
         # 才会放行 closing，watch() 的 destroy 不会被拦。
-        window.events.closing += build_close_handler(
-            window, svc,
-            build_close_prompt(window, svc, ensure_tray, log=print),
-            log=print)
+        window.events.closing += build_close_handler(window, svc)
+        window.events.before_show += WebViewHealth(
+            window, svc, interactive=not (args.window_smoke_test or args.overlay_smoke_test)).start
         overlay = webview.create_window(
             OVERLAY_TITLE, url + "overlay",
             width=int(override["width"]), height=int(override["height"]),
@@ -1601,14 +1611,8 @@ def main(argv: list[str] | None = None) -> int:
         if overlay is not None:
             overlay_controller = OverlayController(overlay, override, log=print)
             svc.overlay_controller = overlay_controller
-            # loaded 事件在 WinForms UI 线程触发；after_start 是后台线程，
-            # 直接改 WebView2 控制器会抛「only UI thread」。
-            def _overlay_loaded() -> None:
-                try:
-                    overlay_controller._force_transparent()
-                except Exception as exc:  # noqa: BLE001
-                    print(f"⚠ Overlay 透明底初始化失败：{exc}", flush=True)
-            overlay.events.loaded += _overlay_loaded
+            overlay.events.before_show += WebViewHealth(overlay, svc, overlay=True).start
+            overlay.events.loaded += overlay_controller.page_loaded
         else:
             print("⚠ Overlay 窗口创建返回空，游戏内 Overlay 不可用")
         if args.window_smoke_test:

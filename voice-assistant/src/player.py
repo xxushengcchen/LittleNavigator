@@ -73,10 +73,8 @@ class Player:
         self._stream_lock = threading.Condition()
         self._stream_background = False
         self._stream_stop: threading.Event | None = None
-        self._active_stream = None
         self._cue_thread: threading.Thread | None = None
         self._cue_stop: threading.Event | None = None
-        self._cue_stream = None
         try:
             self.radio_cue = _read_wav(RADIO_CUE_PATH)
         except (OSError, EOFError, ValueError, wave.Error):
@@ -121,24 +119,23 @@ class Player:
                 try:
                     stream = self._sd.OutputStream(
                         samplerate=sr, channels=1, dtype="float32", device=self.device)
-                    with self._stream_lock:
-                        if stop_ev.is_set():
-                            return
-                        self._cue_stream = stream
-                        stream.start()
+                    if stop_ev.is_set():
+                        return
+                    stream.start()
                     for pos in range(0, len(data), 1024):
                         if stop_ev.is_set():
+                            stream.abort()
                             return
                         stream.write(data[pos:pos + 1024].reshape(-1, 1))
-                    if not stop_ev.is_set():
+                    if stop_ev.is_set():
+                        stream.abort()
+                    else:
                         stream.stop()
                     return
                 except Exception:
                     if self._winsound is None or stop_ev.is_set():
                         return
                 finally:
-                    with self._stream_lock:
-                        self._cue_stream = None
                     if stream is not None:
                         stream.close()
             if self._winsound is not None and not stop_ev.is_set():
@@ -150,28 +147,21 @@ class Player:
             with self._stream_lock:
                 self._cue_thread = None
                 self._cue_stop = None
+                self._stream_lock.notify_all()
 
     def wait_cue(self, timeout: float = 0.8, *, cancelled=None) -> bool:
         """等自然落音。超时只中止提示音，避免两个流同时占用输出。"""
         deadline = time.monotonic() + timeout
         while True:
             with self._stream_lock:
-                thread, event, stream = self._cue_thread, self._cue_stop, self._cue_stream
+                thread, event = self._cue_thread, self._cue_stop
             if thread is None:
                 return True
             if (cancelled is not None and cancelled()) or time.monotonic() >= deadline:
                 event.set()
-                self._abort(stream)
                 thread.join(timeout=0.05)
                 return not thread.is_alive()
             thread.join(timeout=min(0.02, max(0., deadline - time.monotonic())))
-
-    def _abort(self, stream) -> None:
-        if stream is not None:
-            try:
-                stream.abort()
-            except Exception as exc:
-                print(f"停止流式播放失败：{exc}", file=self.out)
 
     @property
     def backend(self) -> str:
@@ -195,10 +185,7 @@ class Player:
             raise FileNotFoundError(f"音频不存在：{p}")
 
         if self._sd is not None:
-            x, sr = _read_wav(p)
-            if self.volume != 1.0:
-                x = x * self.volume
-            self._sd.play(x, sr, device=self.device, blocking=True)
+            return self.play_stream([_read_wav(p)])
         elif self._winsound is not None:
             self._winsound.PlaySound(str(p), self._winsound.SND_FILENAME)
         return time.perf_counter() - t0
@@ -209,30 +196,11 @@ class Player:
         TTS 合成结果是字节，直接播；不要为了复用 play() 先落盘——
         落盘会带来清理负担，也会在只读目录（Program Files 安装）下失败。
         """
-        t0 = time.perf_counter()
         if not self.enabled or not blob:
             return 0.0
-        if not self.wait_cue():
-            return 0.0
-        if self._sd is not None:
-            x, sr = _read_wav_bytes(blob)
-            if self.volume != 1.0:
-                x = x * self.volume
-            self._sd.play(x, sr, device=self.device, blocking=True)
-        elif self._winsound is not None:
-            # winsound 只认文件；临时文件是这个后端的唯一出路
-            import tempfile
-            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as fh:
-                fh.write(blob)
-                tmp = fh.name
-            try:
-                self._winsound.PlaySound(tmp, self._winsound.SND_FILENAME)
-            finally:
-                try:
-                    pathlib.Path(tmp).unlink()
-                except OSError:
-                    pass
-        return time.perf_counter() - t0
+        if self._sd is not None or self._winsound is not None:
+            return self.play_stream([_read_wav_bytes(blob)])
+        return 0.0
 
     def play_many(self, paths, gap_ms=60, on_start=None):
         """整句一次提交，避免片段之间反复打开音频设备。"""
@@ -264,12 +232,7 @@ class Player:
             if parts and gap_ms:
                 parts.append(np.zeros(round(rate * gap_ms / 1000), dtype=np.float32))
             parts.append(data)
-        data = np.clip(np.concatenate(parts) * self.volume, -1, 1)
-        started = time.perf_counter()
-        if on_start:
-            on_start()
-        self._sd.play(data, rate, device=self.device, blocking=True)
-        return time.perf_counter() - started
+        return self.play_stream([(np.concatenate(parts), rate)], on_start=on_start)
 
     @property
     def streaming(self) -> bool:
@@ -395,23 +358,21 @@ class Player:
                     raise
 
             if stream is not None:
-                with self._stream_lock:
-                    self._active_stream = stream
                 try:
                     if not stopped() and on_start:
                         on_start()
                     for data in audio_parts(first, rate):
-                        for pos in range(0, data.size, 2048):
+                        # 每块至多约 40 ms，不依赖另一个线程强行中止阻塞写入。
+                        frames = max(1, int(rate * .04))
+                        for pos in range(0, data.size, frames):
                             if stopped():
                                 return time.perf_counter() - started
-                            stream.write(data[pos:pos + 2048].reshape(-1, 1))
+                            stream.write(data[pos:pos + frames].reshape(-1, 1))
                 finally:
                     try:
                         if stopped() or sys.exc_info()[0] is not None:
                             stream.abort()
                     finally:
-                        with self._stream_lock:
-                            self._active_stream = None
                         stream.__exit__(*sys.exc_info())
             elif self._winsound is not None:
                 if not stopped() and on_start:
@@ -464,17 +425,19 @@ class Player:
                 tmp.unlink(missing_ok=True)
 
     def stop(self) -> None:
+        # PortAudio 的写入、终止和 close 必须由持有该流的线程串行完成。
+        # 配置热切换、PTT 抢占和窗口退出只发信号，不能并发 abort 或 sd.stop。
         with self._stream_lock:
             event = self._stream_stop
             if event is not None:
                 event.set()
-            stream = self._active_stream
-            cue_stream = self._cue_stream
             if self._cue_stop is not None:
                 self._cue_stop.set()
-        self._abort(cue_stream)
-        self._abort(stream)
-        if self._sd is not None:
-            self._sd.stop()
         if self._winsound is not None:
             self._winsound.PlaySound(None, 0)
+
+    def wait_idle(self, timeout: float = .5) -> bool:
+        """退出前给流所有者留出释放设备的时间，异常设备不能阻塞窗口关闭。"""
+        with self._stream_lock:
+            return self._stream_lock.wait_for(
+                lambda: self._stream_stop is None and self._cue_thread is None, timeout)

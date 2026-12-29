@@ -14,6 +14,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import threading
 import http.client
+import re
 import select
 import socket
 import time
@@ -21,10 +22,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-# 响应体上限：JSON 1 MiB、音频 8 MiB、错误体 4 KiB。
+# 响应体上限：JSON 1 MiB、音频 8 MiB。错误体直接关闭。
 DEFAULT_JSON_LIMIT = 1 << 20
 DEFAULT_AUDIO_LIMIT = 8 << 20
-DEFAULT_ERROR_LIMIT = 4096
 
 # 真正卡住（已经超时返回、但线程还没退）的请求最多允许 2 个。
 # 标准库没法强杀阻塞中的 DNS/read，只能限制同时卡住的数量，让
@@ -234,10 +234,26 @@ def _status_reason(status: int) -> str:
     return f"请求失败（HTTP {status}）"
 
 
+URL_CREDENTIAL_ERROR = "接口地址不能包含账号、密码或密钥，请将密钥单独填入 API Key 栏。"
+_CREDENTIAL = re.compile(
+    r"(?:^|[?&#;/])\s*(?:x[-_]?)?(?:(?:api|access|auth|client|private|refresh)[-_]?)?"
+    r"(?:key|secret|token|auth|authorization|password|passwd|signature|sig|credential)\s*="
+    r"|(?:^|[/=?&#])sk-[a-z0-9_-]{8,}", re.IGNORECASE)
+
+
+def url_contains_credentials(url: str) -> bool:
+    """旧版允许把带凭据的地址存进 YAML。读取时隐去，发送之前再次拒绝。"""
+    decoded = urllib.parse.unquote(url.strip())
+    try:
+        return (urllib.parse.urlsplit(decoded).username is not None
+                or bool(_CREDENTIAL.search(decoded)))
+    except ValueError:
+        return True
+
+
 def fetch_bytes(method: str, url: str, headers: dict | None = None,
                 body: bytes | None = None, *, deadline_s: float = 8.0,
                 max_bytes: int = DEFAULT_JSON_LIMIT,
-                error_max_bytes: int = DEFAULT_ERROR_LIMIT,
                 cancelled=None, reuse_https: bool = False) -> bytes:
     """取回响应体字节；超时/超限/跳转都抛 HttpFailure(或 TimeoutError)。
 
@@ -245,11 +261,11 @@ def fetch_bytes(method: str, url: str, headers: dict | None = None,
     """
     if method not in ("GET", "POST"):
         raise ValueError(f"不支持的方法：{method}")
+    if url_contains_credentials(url):
+        raise HttpFailure(None, URL_CREDENTIAL_ERROR)
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in ("http", "https"):
         raise HttpFailure(None, "接口地址必须以 http:// 或 https:// 开头")
-    if parsed.username or parsed.password:
-        raise HttpFailure(None, "接口地址里不能带账号密码")
     if not parsed.hostname:
         raise HttpFailure(None, "接口地址缺少主机名")
 
@@ -287,18 +303,22 @@ def fetch_bytes(method: str, url: str, headers: dict | None = None,
                     box["data"] = _read_capped(resp, max_bytes, stopped)
             except urllib.error.HTTPError as exc:
                 status = int(getattr(exc, "code", 0) or 0)
-                try:
-                    exc.read(error_max_bytes)
-                except Exception:      # noqa: BLE001
-                    pass
+                # 不等待错误正文。HTTPError 本身持有文件和套接字，必须显式关闭。
+                exc.close()
                 raise HttpFailure(status, _status_reason(status)) from None
         except BaseException as exc:   # noqa: BLE001
-            box["error"] = exc
+            # 不让网络线程的异常回溯通过闭包保留请求头、响应和原生句柄。
+            exc.__context__ = None
+            box["error"] = exc.with_traceback(None)
         finally:
             _drop_slot()
 
-    worker = threading.Thread(target=work, name="http-fetch", daemon=True)
-    worker.start()
+    try:
+        worker = threading.Thread(target=work, name="http-fetch", daemon=True)
+        worker.start()
+    except RuntimeError as exc:
+        _drop_slot()
+        raise HttpFailure(None, "暂时无法启动网络请求，请稍后重试") from exc
     if cancelled is None:
         worker.join(max(0., deadline - time.monotonic()))
     else:
@@ -314,9 +334,8 @@ def fetch_bytes(method: str, url: str, headers: dict | None = None,
     if worker.is_alive():
         interrupt.abort()
         raise TimeoutError(f"网络请求超过 {deadline_s:.1f} 秒没有返回")
-    error = box.get("error")
-    if error is not None:
-        raise error
+    if "error" in box:
+        raise box.pop("error")
     return box.get("data", b"")
 
 
@@ -324,16 +343,25 @@ def _read_capped(resp, max_bytes: int, cancelled=None) -> bytes:  # noqa: ANN001
     chunks: list[bytes] = []
     total = 0
     declared = resp.headers.get("Content-Length") if resp.headers else None
-    if declared and declared.isdigit() and int(declared) > max_bytes:
-        raise HttpFailure(None, f"响应体过大（{declared} 字节），已拒绝")
+    expected = None
+    if declared and not getattr(resp, "chunked", False):
+        if len(declared) > 20 or not declared.isascii() or not declared.isdigit():
+            raise HttpFailure(None, "响应体长度字段无效")
+        expected = int(declared)
+        if expected > max_bytes:
+            raise HttpFailure(None, f"响应体过大（{declared} 字节），已拒绝")
+    # read(65536) 会等到整块填满。慢速响应也要在每次底层读取后处理取消。
+    read = resp.read1 if isinstance(resp, http.client.HTTPResponse) else resp.read
     while True:
         if cancelled is not None and cancelled():
             raise Cancelled("请求已取消")
-        chunk = resp.read(65536)
+        chunk = read(65536)
         if not chunk:
             break
         total += len(chunk)
         if total > max_bytes:
             raise HttpFailure(None, "响应体超过上限，已拒绝")
         chunks.append(chunk)
+    if expected is not None and total != expected:
+        raise HttpFailure(None, "响应体不完整，请检查网络连接")
     return b"".join(chunks)

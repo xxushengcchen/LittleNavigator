@@ -78,6 +78,17 @@ def test_environment_key_is_bound_across_reload_and_restart(service, switch):
     assert keys(config.load(service.cfg_path)) == pair
 
 
+def test_manual_radio_toggle_is_live_and_persistent(service):
+    client = service.asst.ai
+    for enabled in (True, False):
+        assert service.configure({"proactive_radio": {"enabled": enabled}})["ok"]
+        assert service.asst.cfg["proactive_radio"]["enabled"] is enabled
+        assert config.load(service.cfg_path)["proactive_radio"]["enabled"] is enabled
+        assert service.asst.ai is client
+    with pytest.raises(ValueError):
+        service.configure({"proactive_radio": {"enabled": "false"}})
+
+
 def test_update_route_requires_local_token_and_uses_installed_version():
     handler = SimpleNamespace(path="/api/updates/check", _local_request=Mock(return_value=False),
                               _body=Mock(return_value={}), _json=Mock())

@@ -85,24 +85,43 @@ def thinking_params(base_url: str, model: str, mode: str) -> dict:
     return {}
 
 
+def _decode_reply(raw: str | bytes):
+    """同时验证可回传给 WebView 的 UTF-8 和有限数值，不在错误里回显响应体。"""
+    try:
+        decoded = json.loads(raw)
+        # loads 会接受孤立代理项和非有限浮点，随后整个 /state 将无法序列化。
+        json.dumps(decoded, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        return decoded
+    except (ValueError, RecursionError, OverflowError) as exc:
+        raise LlmError("接口返回的不是有效 JSON，请检查服务地址和模型格式") from exc
+
+
+def _chat_content(data) -> str:
+    try:
+        content = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise LlmError("响应结构不符，请检查服务是否兼容 Chat Completions") from exc
+    if not isinstance(content, str):
+        raise LlmError("模型没有返回文本内容")
+    if len(content) > 16384:
+        raise LlmError("模型返回的文本过长")
+    return content
+
+
 def _post_json(url: str, body: dict, headers: dict, timeout: float, *, cancelled=None) -> dict:
     """一次性 POST 并解析 JSON。抽成模块级函数便于测试替换。
 
-    走 http_transport：不跟随跳转（S02）、限 1 MiB、按墙钟返回（A13/A14）。
+    走 http_transport：不跟随跳转、限 64 KiB、按墙钟返回。
     """
     data = json.dumps(body, ensure_ascii=False).encode("utf-8")
     try:
         raw_bytes = http_transport.fetch_bytes(
             "POST", url, headers, data, deadline_s=timeout,
-            max_bytes=http_transport.DEFAULT_JSON_LIMIT, reuse_https=True,
+            max_bytes=65536, reuse_https=True,
             **({"cancelled": cancelled} if cancelled is not None else {}))
     except http_transport.HttpFailure as exc:
         raise LlmError(exc.message) from None
-    raw = raw_bytes.decode("utf-8", "replace")
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise LlmError(f"响应不是合法 JSON：{raw[:200]}") from exc
+    return _decode_reply(raw_bytes)
 
 
 class AdaptiveBreaker:
@@ -161,6 +180,12 @@ class AdaptiveBreaker:
             self._retry_at = self._clock()
             self._consecutive_timeouts = self.threshold - 1
 
+    def cancel_probe(self) -> None:
+        with self._lock:
+            if self._state == "probing":
+                self._state = "open"
+                self._retry_at = self._clock()
+
 
 def system_prompt() -> str:
     """系统提示词。抽成函数是为了让输入预算把它的开销算进去。"""
@@ -215,10 +240,11 @@ class LlmClient:
 
     def __init__(self, base_url: str, api_key: str, model: str,
                  timeout_s: float = 2.0, max_tokens: int = 300,
-                 thinking_mode: str = "off"):
+                 thinking_mode: str = "off", *, cancelled=None):
         self.base_url = (base_url or "").rstrip("/")
         self.api_key = api_key or ""
         self.model = model or ""
+        self._cancelled = cancelled
         # 配置层已校验；这里再兜一层：坏值按「关闭」处理，绝不因此拒绝发请求。
         self.thinking_mode = (thinking_mode if thinking_mode in _THINKING_MODES
                               else "off")
@@ -241,6 +267,28 @@ class LlmClient:
         if base.endswith("/chat/completions"):
             return base
         return base + "/chat/completions"
+
+    def _post(self, body: dict, timeout: float):
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}"}
+        try:
+            return _post_json(self._endpoint(), body, headers, timeout,
+                              **({"cancelled": self._cancelled} if self._cancelled else {}))
+        except urllib.error.HTTPError as exc:
+            raise LlmError(f"HTTP {exc.code}：{http_transport._status_reason(exc.code)}") from None
+        except (OSError, ValueError) as exc:
+            if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
+                raise LlmError("模型请求超时，请检查服务响应速度") from exc
+            raise LlmError("模型请求失败，请检查网络、接口地址与密钥格式") from exc
+
+    def _request_object(self, body, timeout):
+        content = _chat_content(self._post(body, timeout))
+        payload = _decode_reply(content)
+        if not isinstance(payload, dict):
+            raise LlmError("模型输出不是 JSON 对象")
+        if (len(self.api_key) >= 8
+                and self.api_key in json.dumps(payload, ensure_ascii=False)):
+            raise LlmError("模型返回内容包含密钥，已拒绝显示")
+        return payload
 
     def _payload(self, ctx: dict, question: str) -> dict:
         system = system_prompt()
@@ -280,35 +328,7 @@ class LlmClient:
         try:
             if timeout <= 0:
                 raise LlmError("模型请求等待超时")
-            body = self._payload(ctx, question)
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.api_key}",
-            }
-            try:
-                data = _post_json(self._endpoint(), body, headers, timeout)
-            except urllib.error.HTTPError as exc:
-                detail = ""
-                try:
-                    detail = exc.read().decode("utf-8", "replace")[:200]
-                except Exception:      # noqa: BLE001
-                    pass
-                raise LlmError(f"HTTP {exc.code}: {detail}") from exc
-            except (urllib.error.URLError, TimeoutError, OSError) as exc:
-                raise LlmError(f"请求失败：{exc}") from exc
-
-            try:
-                content = data["choices"][0]["message"]["content"]
-            except (KeyError, IndexError, TypeError) as exc:
-                raise LlmError(f"响应结构不符：{str(data)[:200]}") from exc
-
-            try:
-                payload = json.loads(content)
-            except json.JSONDecodeError as exc:
-                raise LlmError(f"模型输出不是合法 JSON：{content[:200]}") from exc
-            if not isinstance(payload, dict):
-                raise LlmError("模型输出不是 JSON 对象")
-            return payload
+            return self._request_object(self._payload(ctx, question), timeout)
         finally:
             self.last_latency_ms = (time.monotonic() - started) * 1000
             self._gate.release()
@@ -338,7 +358,9 @@ class LlmClient:
             else:
                 result = _post_json(self._endpoint(), body, headers, timeout_s,
                                     cancelled=cancelled)
-            text = result["choices"][0]["message"]["content"]
+            text = _chat_content(result)
+            if len(self.api_key) >= 8 and self.api_key in text:
+                return None
             if isinstance(text, str) and not (cancelled and cancelled()):
                 return text.strip() or None
         except (LlmError, OSError, ValueError, TypeError, KeyError, IndexError,
@@ -365,8 +387,8 @@ class LlmClient:
         fence = re.fullmatch(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n[ \t]*```", raw,
                              flags=re.IGNORECASE | re.DOTALL)
         try:
-            template = json.loads(fence[1] if fence else raw)
-        except ValueError:
+            template = _decode_reply(fence[1] if fence else raw)
+        except LlmError:
             return None
         return (template if isinstance(template, dict)
                 and validate_template(template) is None else None)
@@ -437,39 +459,7 @@ class LlmClient:
             raise LlmError("上一个请求还没结束")
         started = time.monotonic()
         try:
-            body = self._judge_payload(question, candidates)
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.api_key}",
-            }
-            try:
-                data = _post_json(self._endpoint(), body, headers, timeout)
-            except urllib.error.HTTPError as exc:
-                detail = ""
-                try:
-                    detail = exc.read().decode("utf-8", "replace")[:200]
-                except Exception:      # noqa: BLE001
-                    pass
-                raise LlmError(f"HTTP {exc.code}: {detail}") from exc
-            except (urllib.error.URLError, TimeoutError, OSError) as exc:
-                raise LlmError(f"请求失败：{exc}") from exc
-
-            if not isinstance(data, dict):
-                raise LlmError(f"响应结构不符：{str(data)[:200]}")
-            try:
-                content = data["choices"][0]["message"]["content"]
-            except (KeyError, IndexError, TypeError) as exc:
-                raise LlmError(f"响应结构不符：{str(data)[:200]}") from exc
-            if not isinstance(content, str):
-                raise LlmError(f"响应 content 不是文本：{type(content).__name__}")
-
-            try:
-                payload = json.loads(content)
-            except json.JSONDecodeError as exc:
-                raise LlmError(f"模型输出不是合法 JSON：{content[:200]}") from exc
-            if not isinstance(payload, dict):
-                raise LlmError("模型输出不是 JSON 对象")
-            return payload
+            return self._request_object(self._judge_payload(question, candidates), timeout)
         finally:
             self.last_latency_ms = (time.monotonic() - started) * 1000
             self._gate.release()
@@ -481,6 +471,8 @@ class LlmClient:
         刻意复用最短请求：它测的是「用户接的这东西到底能不能用」，
         不是模型质量。
         """
+        if not self._gate.acquire(blocking=False):
+            return {"ok": False, "error": "模型正在处理上一条请求，请稍后测试"}
         started = time.monotonic()
         try:
             body = {
@@ -489,15 +481,15 @@ class LlmClient:
                 "max_tokens": 1,
                 "temperature": 0,
             }
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.api_key}",
-            }
-            _post_json(self._endpoint(), body, headers, self.timeout_s)
+            body.update(thinking_params(self.base_url, self.model, self.thinking_mode))
+            _chat_content(self._post(body, self.timeout_s))
             return {"ok": True, "latency_ms": round((time.monotonic() - started) * 1000)}
         except Exception as exc:       # noqa: BLE001
+            error = str(exc) if isinstance(exc, LlmError) else "测试未完成，请检查设置后重试"
             return {"ok": False, "latency_ms": round((time.monotonic() - started) * 1000),
-                    "error": str(exc)[:200]}
+                    "error": _redact(error, self.api_key)[:200]}
+        finally:
+            self._gate.release()
 
 
 # ---------------------------------------------------------------- 模型列表（v1.6.0）
@@ -505,6 +497,8 @@ class LlmClient:
 # 刻意不走 LlmClient：那条链路是比赛问答用的，带熔断/单飞/3 秒硬截止；
 # 列模型是配置期操作，可以慢一点，也不该占用/干扰问答预算。
 MODELS_TIMEOUT_S = 8.0
+MAX_MODEL_CHOICES = 512
+MAX_MODEL_ID_CHARS = 256
 
 
 def _redact(text: str, secret: str) -> str:
@@ -540,20 +534,13 @@ def _models_url_candidates(base_url: str) -> list[str]:
 
 def _get_json(url: str, headers: dict, timeout: float) -> dict:
     """GET 一次并解析 JSON。抽成模块级函数便于测试替换（与 _post_json 同思路）。"""
-    try:
-        raw_bytes = http_transport.fetch_bytes(
-            "GET", url, headers, None, deadline_s=timeout,
-            max_bytes=http_transport.DEFAULT_JSON_LIMIT)
-    except http_transport.HttpFailure as exc:
-        raise LlmError(exc.message) from None
-    raw = raw_bytes.decode("utf-8", "replace")
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise LlmError(f"接口返回的不是合法 JSON：{raw[:160]}") from exc
+    raw_bytes = http_transport.fetch_bytes(
+        "GET", url, headers, None, deadline_s=timeout,
+        max_bytes=http_transport.DEFAULT_JSON_LIMIT)
+    return _decode_reply(raw_bytes)
 
 
-def _parse_models(payload) -> list[dict]:
+def _parse_models(payload, secret: str = "") -> list[dict]:
     """从各家「模型列表」响应里抽出 [{id, ...}]。
 
     OpenAI / DeepSeek / 多数兼容服务都是 {"data": [{"id": ...}]}；
@@ -581,23 +568,27 @@ def _parse_models(payload) -> list[dict]:
         if not isinstance(model_id, str) or not model_id.strip():
             continue
         model_id = model_id.strip()
-        if model_id in seen:          # 有的服务会把同一模型列两次
+        if (model_id in seen or len(model_id) > MAX_MODEL_ID_CHARS
+                or not model_id.isprintable() or (secret and secret in model_id)):
             continue
         seen.add(model_id)
         entry: dict = {"id": model_id}
         if isinstance(item, dict):
             owner = item.get("owned_by")
-            if isinstance(owner, str) and owner.strip():
+            if (isinstance(owner, str) and owner.strip() and owner.isprintable()
+                    and not (secret and secret in owner)):
                 entry["owned_by"] = owner.strip()[:80]
             created = item.get("created")
-            if isinstance(created, int) and not isinstance(created, bool):
+            if type(created) is int and 0 <= created <= 2**53 - 1:
                 entry["created"] = created
         models.append(entry)
+        if len(models) >= MAX_MODEL_CHOICES:
+            break
     return models
 
 
 def _http_error_message(exc: urllib.error.HTTPError) -> str:
-    """把 HTTP 错误翻译成用户能看懂的中文，并带上该服务的原始片段。"""
+    """只返回错误类型和状态码，不复述远端可能回显请求头的原始正文。"""
     code = exc.code
     hints = {
         401: "API Key 无效或没有权限（HTTP 401），请检查密钥是否正确",
@@ -606,16 +597,7 @@ def _http_error_message(exc: urllib.error.HTTPError) -> str:
         405: "接口不支持模型列表（HTTP 405），可在设置里手动填写模型名",
         429: "请求过于频繁（HTTP 429），请稍后再试",
     }
-    hint = hints.get(code, f"接口返回错误（HTTP {code}）")
-    detail = ""
-    try:
-        body = exc.read().decode("utf-8", "replace")
-        body = " ".join(body.split())
-        if body:
-            detail = f"；服务返回：{body[:160]}"
-    except Exception:      # noqa: BLE001
-        detail = ""
-    return hint + detail
+    return hints.get(code, f"接口返回错误（HTTP {code}）")
 
 
 def list_models(base_url: str, api_key: str,
@@ -648,9 +630,19 @@ def list_models(base_url: str, api_key: str,
         "Authorization": f"Bearer {key}",
     }
     last_http_error = ""
+    deadline = time.monotonic() + timeout
     for index, url in enumerate(candidates):
         try:
-            payload = _get_json(url, headers, timeout)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError
+            payload = _get_json(url, headers, remaining)
+        except http_transport.HttpFailure as exc:
+            if exc.status in (404, 405):
+                if index + 1 < len(candidates):
+                    continue
+                return {"ok": False, "error": "接口不支持模型列表，可在设置里手动填写模型名"}
+            return {"ok": False, "error": exc.message}
         except urllib.error.HTTPError as exc:
             message = _http_error_message(exc)
             # 只有 404/405（路径不对）值得换 /v1 形式再试；其他 4xx 换路径无益
@@ -663,17 +655,15 @@ def list_models(base_url: str, api_key: str,
             if isinstance(reason, TimeoutError):
                 return {"ok": False,
                         "error": f"连接超时（{timeout:.0f} 秒），请检查接口地址和网络"}
-            return {"ok": False,
-                    "error": _redact(f"无法连接接口：{reason}", key)}
+            return {"ok": False, "error": "无法连接接口，请检查网络和接口地址"}
         except TimeoutError:
             return {"ok": False,
                     "error": f"连接超时（{timeout:.0f} 秒），请检查接口地址和网络"}
         except LlmError as exc:
             return {"ok": False, "error": _redact(str(exc), key)}
-        except Exception as exc:       # noqa: BLE001
-            return {"ok": False,
-                    "error": _redact(f"拉取模型失败：{exc}", key)}
-        models = _parse_models(payload)
+        except Exception:       # noqa: BLE001
+            return {"ok": False, "error": "拉取模型失败，请检查地址或手动填写模型名"}
+        models = _parse_models(payload, key)
         if not models:
             return {"ok": False,
                     "error": "接口没有返回模型列表（该服务可能不支持 /models），"

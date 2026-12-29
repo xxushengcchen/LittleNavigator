@@ -171,22 +171,57 @@ def capture_key(timeout_s: float = 6.0, poll_s: float = 0.02) -> dict | None:
     return None
 
 
-def _trim_silence(x: np.ndarray, sr: int = 16000, frame_ms: int = 20,
-                  keep_ms: int = 60) -> np.ndarray:
-    """掐掉首尾的静音，留一点余量。全静音就原样返回。"""
+def prepare_input(x: np.ndarray, sr: int = 16000, frame_ms: int = 20,
+                  keep_ms: int = 120) -> tuple[np.ndarray, bool]:
+    """在松键后处理整段录音，同时判断原始首尾是否可能切进了语音。"""
     n = max(1, sr * frame_ms // 1000)
-    frames = [x[i:i + n] for i in range(0, len(x) - n + 1, n)]
-    if not frames:
-        return x
-    rms = np.array([float(np.sqrt(np.mean(f ** 2))) for f in frames])
-    thr = max(rms.max() * 0.06, 0.004)
-    loud = np.where(rms > thr)[0]
-    if len(loud) == 0:
-        return x
+    count = len(x) // n
+    if count < 2:
+        return x, False
+    frames = x[:count * n].reshape(count, n)
+    rms = np.sqrt(np.mean(frames * frames, axis=1))
+    # 用约 120 ms 有声帧作为参考。单次按键脉冲可能比整句轻声高出几十分贝。
+    rank = min(count, max(1, 120 // frame_ms))
+    ref = float(np.partition(rms, -rank)[-rank])
+    if np.ptp(rms) == 0:
+        return x, False
+    floor = float(np.percentile(rms, 10))
+    if ref < .00006 or float(rms.max()) < 1.35 * floor:
+        # 只有瞬态点击，或只有稳定的底噪。避免增益放大后识别成单个语气词。
+        return np.zeros_like(x), False
+    loud = np.flatnonzero(rms > max(.00006, ref * .04))
+    if not len(loud):
+        return x, False
+    # 在补静音之前标记可能被截断的录音。只有车控使用此标记，问答正常转写。
+    edge = max(float(rms[0]), float(np.sqrt(np.mean(x[-n:] ** 2))))
+    clipped = edge > .35 * ref and edge > 2 * floor
     keep = max(1, keep_ms // frame_ms)
     a = max(0, loud[0] - keep) * n
     b = min(len(x), (loud[-1] + keep + 1) * n)
-    return x[a:b]
+    audio = x[a:b]
+    if ref < .02:
+        audio = np.clip(audio * min(64., .1 / ref), -.98, .98)
+    if (loud[0] < keep or loud[-1] >= count - keep) and edge > 1.6 * floor:
+        # 补的是零样本，不在松键后继续收音，也不能恢复物理上漏录的字。
+        audio = np.pad(audio, (sr // 12, sr // 10))
+    return audio, clipped
+
+
+def _trim_silence(x: np.ndarray, sr: int = 16000) -> np.ndarray:
+    """试录与文件自检复用 PTT 的预处理，不生成车控授权。"""
+    return prepare_input(x, sr)[0]
+
+
+def command_consistent(asr, audio: np.ndarray, sr: int, text: str) -> bool:
+    """仅复核已匹配的车控操作。改变前后静音，要求动作、轮位和数量全都一致。"""
+    from .command_match import match
+    action = match(text)
+    if not action or action["kind"] == "unsupported":
+        return True
+    if not len(audio) or not np.ptp(audio):
+        return False
+    second = asr.transcribe(np.pad(audio, sr // 10), sr)
+    return action == match(second.text)
 
 
 class PttListener:
@@ -311,23 +346,25 @@ class PttListener:
         def cb(indata, frames, time_info, status):  # noqa: ANN001
             if status:
                 err.append(RuntimeError(f"录音数据丢失：{status}"))
-            chunks.append(indata.mean(axis=1).astype(np.float32))
+            chunks.append(indata.copy())
 
         t0 = time.perf_counter()
         rate, channels = input_format(self.device)
         with sd.InputStream(samplerate=rate, channels=channels, dtype="float32",
-                            blocksize=512, device=self.device, callback=cb):
+                            blocksize=0, latency="low", device=self.device, callback=cb):
             while True:
                 sd.sleep(int(self.poll_s * 1000))
                 if self._stop.is_set() or self.is_busy() or err or released() or time.perf_counter() - t0 > self.max_hold_s:
                     break
         if err:
             raise err[0]
-        audio = np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)
-        if len(audio) and rate != self.sr:
-            from tools.audio_io import resample
-            audio = resample(audio, rate, self.sr)
-        return audio
+        if not chunks:
+            return np.zeros(0, dtype=np.float32)
+        raw = np.concatenate(chunks)
+        if not np.all(np.isfinite(raw)) or np.max(np.abs(raw), initial=0) > 8:
+            raise ValueError("麦克风返回无效音频")
+        from tools.audio_io import microphone_mono, resample
+        return resample(microphone_mono(raw), rate, self.sr)
 
     def test_input(self, seconds, *, level_only=False):
         """只测设备和转写，不写入提问记录，不触发执行或监听。"""
@@ -367,16 +404,24 @@ class PttListener:
         if not np.all(np.isfinite(audio)) or float(np.max(np.abs(audio))) > 8:
             raise ValueError("麦克风返回无效音频")
         self.stats["segments"] += 1
-        audio = _trim_silence(audio, self.sr)
+        record_s = len(audio) / self.sr
+        audio, clipped = prepare_input(audio, self.sr)
+        if clipped and capture is not None:
+            capture = {**capture, "ptt_clipped": True}
         started = time.perf_counter()
         self.state = "thinking"
         generation = getattr(self, "_work_gen", 0)
         res = self.asr.transcribe(audio, self.sr)
         if self._stop.is_set() or generation != getattr(self, "_work_gen", 0):
             return
+        if capture and capture.get("authorized") and not clipped:
+            if not command_consistent(self.asr, audio, self.sr, res.text):
+                capture = {**capture, "ptt_uncertain": True}
+            if self._stop.is_set() or generation != getattr(self, "_work_gen", 0):
+                return
         if not getattr(self.wheel, "error", None):
             self.error = None
-        meta = {"record_s": round(len(audio) / self.sr, 2),
+        meta = {"record_s": round(record_s, 2),
                 "asr_ms": round((time.perf_counter() - started) * 1000),
                 "asr_model": getattr(self.asr, "key", "?")}
         if source is None:

@@ -45,6 +45,7 @@ car_control:
 
 ai:
   enabled: false
+  llm_first: false
   thinking_mode: "off"
   provider: "custom"
   base_url: ""

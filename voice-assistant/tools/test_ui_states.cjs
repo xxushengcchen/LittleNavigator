@@ -33,6 +33,7 @@ async function run(browser) {
   const info = { q: "我现在排第几", text: "你现在排在全场第4名。", layer: "local_info", kind: "known", ok: true, local_status: "answered" };
   const answers = [fuel, lap, neighbor, info, waiting];
   const localRequests = [];
+  const feedbackPosts = [];
   let disconnected = false, allowPit = false;
   const updateChecks = [];
   let updateResult = { ok: true, current: "1.9.5", latest: "1.10.0", available: true };
@@ -48,6 +49,13 @@ async function run(browser) {
     if (pathname.startsWith("/static/")) return route.fulfill({ path: path.join(root, pathname.slice(8)) });
     const body = request.method() === "POST" ? request.postDataJSON() : null;
     switch (pathname) {
+      case "/api/feedback/preview":
+        assert.deepEqual(Object.keys(body), ["description"]);
+        if (body.description.includes("@")) return send({ error: "请删除个人信息" }, 400);
+        return send({ description: body.description.trim(), available: !!state.app.feedback_available });
+      case "/api/feedback/send":
+        feedbackPosts.push(body);
+        return send({ status: "sent" });
       case "/api/updates/check":
         updateChecks.push([request.method(), body]);
         await new Promise(resolve => setTimeout(resolve, 140));
@@ -307,7 +315,7 @@ async function run(browser) {
   console.log("PASS device errors, automatic saves, isolated microphone checks and wheel failures");
 
   await go("tts");
-  await text(".radio-setting-hint", "当前关闭");
+  assert.equal(await at("#ira-radio-enabled").inputValue(), "off");
   assert.match(await at("#ira-outdev2 option:checked").innerText(), /设备不可用.*17/);
   await page.selectOption("#ira-outdev2", "");
   await page.waitForFunction(() => window.__state.config.playback.device === null);
@@ -416,6 +424,69 @@ async function run(browser) {
   await text("#ira-ai-key-hint", "仅在本次运行期间有效");
   assert.equal(await clearKey.count(), 0);
   console.log("PASS saved AI key status, blank preservation, unreadable record and targeted removal");
+
+  await page.selectOption("#ira-ai-on", "0");
+  assert.equal(await at("#ira-ai-first").isDisabled(), true);
+  await page.selectOption("#ira-ai-on", "1");
+  assert.equal(await at("#ira-ai-first").inputValue(), "0");
+  await page.selectOption("#ira-ai-first", "1");
+  await at("#ira-ai-cost").waitFor();
+  assert.equal(await at("#ira-ai-test").isDisabled(), true);
+  await page.click("#ira-ai-save");
+  await at("#ira-ai-test:enabled").waitFor();
+  assert.equal(writes.at(-1).ai.llm_first, true);
+  await page.reload();
+  await at("#ira-ai-cost").waitFor();
+  assert.equal(await at("#ira-ai-first").inputValue(), "1");
+  await go("tts");
+  await page.selectOption("#ira-radio-enabled", "on");
+  await page.waitForFunction(() => window.__state.config.proactive_radio.enabled);
+  assert.deepEqual(writes.at(-1), { proactive_radio: { enabled: true } });
+  console.log("PASS explicit LLM-first mode, cost warning and separate radio toggle");
+
+  await go("log");
+  await page.fill("#ira-log-search", "18.4");
+  await page.waitForFunction(() => document.querySelectorAll("[data-logrow]").length === 1);
+  await page.fill("#ira-log-search", "没有这条记录");
+  await page.click("[data-reset-search]");
+  assert.equal(await at("[data-logrow]").count(), answers.length);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("#ira-app"), "::after").borderTopWidth), "1px");
+  await page.click("#ira-feedback-open");
+  const note = "按下说话键后窗口变白";
+  await page.fill("#feedback-text", "邮箱 someone@example.invalid");
+  await page.click("#feedback-preview");
+  await text("#feedback-status", "请删除个人信息");
+  await page.fill("#feedback-text", note);
+  await page.click("#feedback-preview");
+  await text("#feedback-status", "未发送");
+  assert.ok(await at("#feedback-send").isHidden());
+  assert.deepEqual(feedbackPosts, []);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector("#feedback-text").value);
+  state.app.feedback_available = true;
+  await refresh();
+  await page.keyboard.press("Control+k");
+  await page.fill("#ira-command-input", "反馈");
+  await page.keyboard.press("Enter");
+  await page.fill("#feedback-text", note);
+  await page.click("#feedback-preview");
+  await at("#feedback-confirm").waitFor();
+  assert.ok(await at("#feedback-send").isDisabled());
+  await page.check("#feedback-confirm");
+  await page.click("#feedback-edit");
+  await page.click("#feedback-preview");
+  await at("#feedback-confirm").waitFor();
+  assert.ok(await at("#feedback-send").isDisabled());
+  await page.check("#feedback-confirm");
+  await page.click("#feedback-send");
+  await text("#feedback-status", "已发送");
+  assert.deepEqual(feedbackPosts, [{ description: note, confirmed: true }]);
+  assert.equal(await at("#feedback-text").inputValue(), "");
+  await page.evaluate(() => window.__lnClosePrompt());
+  await at("#ln-close-layer").waitFor();
+  assert.ok(await at("#ira-feedback").isHidden());
+  await page.keyboard.press("Escape");
+  console.log("PASS local history search, window edge, offline feedback and single opt-in submission");
 
   // Recreate the lazy settings controls checked below after the page reload.
   await go("asr");

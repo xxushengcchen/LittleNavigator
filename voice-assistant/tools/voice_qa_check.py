@@ -22,7 +22,7 @@ import numpy as np
 from src import config, fuel_qa, qa_library, race_intent
 from src.engine import Assistant
 from src.listener import _trim_silence
-from tools.audio_io import read_wav, write_wav
+from tools.audio_io import microphone_mono, read_wav, write_wav
 from tools.replay_race_qa import restore
 
 
@@ -105,10 +105,9 @@ class VoiceCheck:
         rate = int(rate)
         x = np.asarray(x)
         x = x.astype(np.float32) / 32768 if x.dtype == np.int16 else np.asarray(x, dtype=np.float32)
-        if x.ndim == 2 and x.shape[1] in (1, 2):
-            x = x.mean(axis=1)
-        if x.ndim != 1 or not x.size or not np.isfinite(x).all() or np.max(np.abs(x)) > 8:
+        if not x.size or not np.isfinite(x).all() or np.max(np.abs(x)) > 8:
             raise ValueError("录音为空、声道数量错误或信号无效")
+        x = microphone_mono(x)
         start = time.perf_counter()
         released = time.monotonic()
         text = self.asr.transcribe(_trim_silence(x, rate), rate).text

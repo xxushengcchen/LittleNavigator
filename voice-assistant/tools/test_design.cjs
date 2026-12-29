@@ -209,6 +209,14 @@ async function softwareFlow(browser, theme) {
     await page.locator("#ira-check-update").waitFor();
     await screenshot(page, "software-about-" + theme);
     await page.keyboard.press("Escape");
+    await page.locator("#ira-feedback-open").click();
+    await page.locator("#feedback-text").fill("切换主题后窗口变白");
+    await page.locator("#feedback-preview").click();
+    await page.locator("#feedback-copy").waitFor();
+    assert.ok(await page.locator("#feedback-send").isHidden());
+    await screenshot(page, "software-feedback-" + theme);
+    await scan(page, "feedback-" + theme);
+    await page.keyboard.press("Escape");
     await page.evaluate(() => window.__lnClosePrompt());
     await page.locator("#ln-close-tray").waitFor();
     await page.keyboard.press("Shift+Tab");

@@ -303,7 +303,36 @@ def _corners_in(q: str) -> list[str]:
     return []
 
 
+_CLAUSE_BREAK = re.compile(r"[，,。？！!?；;\n]|然后|顺便|接着|并且|另外|同时|再帮我|再告诉我|再报一下")
+_SPOKEN_BREAK = re.compile(
+    r"(?<=吗)|(?<=呢)|(?<=多少)|(?<=几度)|(?<=几圈)|(?<=几次)|(?<=几秒)|"
+    r"(?=报一下|告诉我|查询|查一下|请问|天气|赛道温度|车速多少|气温多少)")
+
+
 def match(text: str) -> dict | None:
+    """先按完整句子判断。分句检查只能拒绝，绝不能拿部分口令执行。"""
+    action = _single_match(text)
+    if action is not None or not text or not re.search(r"换|加|灌满|清空|快修|快休|快速|撕膜|挡风|取消", text):
+        return action
+    # “加十升油，天气怎么样”中的疑问词会让整句跳过车控解析。
+    # 有明确的独立口令时不能把整段交给模型，也不能只答后半句。
+    clauses = [part.strip() for part in _CLAUSE_BREAK.split(text) if part.strip()]
+    if len(clauses) <= 1:
+        # 无标点语音只在明确的问句边界拆分。保留“快修还剩几次”等完整读数。
+        clauses = [part for part in _SPOKEN_BREAK.split(normalize(text)) if part]
+    if len(clauses) > 1:
+        for part in clauses:
+            # “还剩几次快修”末尾的服务名本身也可以是独立短口令。
+            if part in (*_FAST_REPAIR_WORDS, *_TEAROFF_WORDS) and re.search(
+                    r"几次|几回|几张|几片|次数|多少次|多少回|多少张|机会", text):
+                continue
+            candidate = _single_match(part)
+            if candidate and candidate["kind"] != "unsupported":
+                return {"kind": "unsupported", "reason": "请分开说进站口令和提问，本次未执行。"}
+    return None
+
+
+def _single_match(text: str) -> dict | None:
     """解析成动作。认不出来返回 None。
 
     返回的 dict 可能带 `kind="unsupported"`——那种情况表示「听懂了，

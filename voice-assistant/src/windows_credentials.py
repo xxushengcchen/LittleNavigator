@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import ctypes
+from functools import lru_cache
 import sys
 from ctypes import wintypes
 
@@ -19,9 +20,9 @@ class _Blob(ctypes.Structure):
         return cls(len(value), (ctypes.c_ubyte * len(value)).from_buffer_copy(value))
 
 
-def _dpapi(value: bytes, service_id: str, *, decrypt: bool) -> bytes:
-    if not SUPPORTED:
-        raise OSError("Windows DPAPI unavailable")
+@lru_cache(maxsize=2)
+def _bindings(decrypt: bool):
+    """Reuse function pointers across saves. Never cache a key or its buffer."""
     crypt = ctypes.WinDLL("crypt32.dll", use_last_error=True)
     operation = crypt.CryptUnprotectData if decrypt else crypt.CryptProtectData
     blob_ptr = ctypes.POINTER(_Blob)
@@ -32,6 +33,13 @@ def _dpapi(value: bytes, service_id: str, *, decrypt: bool) -> bytes:
     free = ctypes.WinDLL("kernel32.dll").LocalFree
     free.argtypes = [ctypes.c_void_p]
     free.restype = ctypes.c_void_p
+    return operation, free
+
+
+def _dpapi(value: bytes, service_id: str, *, decrypt: bool) -> bytes:
+    if not SUPPORTED:
+        raise OSError("Windows DPAPI unavailable")
+    operation, free = _bindings(decrypt)
     source = _Blob.of(value)
     entropy = _Blob.of(b"LittleNavigator/ai/v1:" + service_id.encode("ascii"))
     output = _Blob()

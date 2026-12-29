@@ -411,6 +411,10 @@ class ProactiveRadio:
         if getattr(tts, "adapter", None) == "local" and not tts.local_status().get("ready"):
             return
         client = getattr(ai, "client", None)
+        # 全部主动问答走模型时，保留额度给车手。后台电台仅播本地短语。
+        ai_cfg = getattr(asst, "cfg", {}).get("ai", {})
+        if ai_cfg.get("enabled") is False or ai_cfg.get("llm_first"):
+            client = None
         if client is not None and thinking_provider(client.base_url, client.model) != "deepseek":
             client = None
 

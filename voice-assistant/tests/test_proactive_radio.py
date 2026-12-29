@@ -205,6 +205,36 @@ def test_ready_and_halfway_work_offline():
         radio.close()
 
 
+@pytest.mark.parametrize("enabled, llm_first, model, expected", [
+    (False, False, "deepseek-chat", 0),
+    (True, True, "deepseek-chat", 0),
+    (True, False, "deepseek-chat", 3),
+    (True, False, "other-model", 0),
+])
+def test_proactive_radio_only_calls_legacy_deepseek_in_local_first_mode(enabled, llm_first, model, expected):
+    radio = ProactiveRadio.__new__(ProactiveRadio)
+    radio._closed = threading.Event()
+    radio._warmup = Mock()
+    radio._last_phrase = {}
+    frame = snap()
+    client = Mock(base_url="https://example.invalid", model=model)
+    client.greet_ready.return_value = client.race_radio.return_value = None
+    ai = SimpleNamespace(client=client, breaker=SimpleNamespace(state="closed"), rate_gate=Mock())
+    tts = Mock(adapter="local", supports_streaming=True)
+    tts.local_status.return_value = {"ready": True}
+    radio.asst = SimpleNamespace(
+        cfg={"ai": {"enabled": enabled, "llm_first": llm_first}},
+        ai=ai, player=Mock(enabled=True), tts=tts, sampler=Mock())
+    radio.asst.sampler.read.return_value = frame
+    for event in (RadioEvent("ready", frame), RadioEvent("halfway", frame),
+                  RadioEvent("checkered_flag", frame, tier="solid"),
+                  RadioEvent("behind_closing", frame, gap=.9, change=.1)):
+        radio._broadcast(event, threading.Event())
+    assert ai.rate_gate.acquire.call_count == expected
+    assert client.greet_ready.call_count + client.race_radio.call_count == expected
+    assert radio.asst.player.play_stream.call_count == 4
+
+
 def test_ptt_listener_holds_foreground_through_asr_callback():
     from src.listener import PttListener
 

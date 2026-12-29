@@ -6,11 +6,11 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
-  <meta name="description" content="小小领航员 v2.0.2 是 Windows 上的 iRacing 中文语音工程师。源码永久公开，玩家永久免费。完整体验需要接入大模型。油量、圈速和车距可离线查询，接入后还能分析比赛节奏、对比赛段用时。">
+  <meta name="description" content="小小领航员 v2.1.0 是 Windows 上的 iRacing 中文语音工程师。源码永久公开，玩家永久免费。完整体验需要接入大模型。油量、圈速和车距可离线查询，接入后还能分析比赛节奏、对比赛段用时。">
   <meta property="og:title" content="小小领航员 · iRacing 中文语音工程师">
   <meta property="og:description" content="源码永久公开，玩家永久免费。接入大模型，体验完整的 AI 工程师功能，分析比赛节奏、对比赛段用时。油量、圈速和车距可离线查询。在线试听 Estara 和 Vesperis。">
   <meta property="og:image" content="assets/logos/icon-source.png">
-  <title>小小领航员 v2.0.2 · iRacing 中文语音工程师</title>
+  <title>小小领航员 v2.1.0 · iRacing 中文语音工程师</title>
   <link rel="icon" href="assets/logos/avatar.png" type="image/png" sizes="96x96">
   <link rel="stylesheet" href="styles/tokens.css">
   <link rel="stylesheet" href="fonts.css">
@@ -36,7 +36,7 @@
           </svg>
         </button>
         <a class="site-github" href="https://github.com/xxushengcchen/LittleNavigator">GitHub</a>
-        <a class="button primary desktop-download" href="#download">下载 v2.0.2</a>
+        <a class="button primary desktop-download" href="#download">下载 v2.1.0</a>
         <button type="button" id="site-menu" aria-label="打开官网菜单" aria-haspopup="dialog" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
       </div>
     </div>
@@ -60,7 +60,7 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
               </button>
             </div>
-            <div class="hero-version meta"><a href="guide.html#v2-0-2">v2.0.2 更新说明</a><span>Windows 10 2004+ / 11 x64</span><span>约 620 MiB</span></div>
+            <div class="hero-version meta"><a href="guide.html#v2-1-0">v2.1.0 更新说明</a><span>Windows 10 2004+ / 11 x64</span><span>约 620 MiB</span></div>
           </div>
           <figure class="car-view" aria-label="GT3 模拟遥测">
             <img src="assets/gt3-outline.png" width="887" height="1774" alt="" fetchpriority="high">
@@ -204,22 +204,22 @@
         <h2 id="install-title">下载与安装</h2>
         <div class="install-grid">
           <div class="download-panel">
-            <h3>小小领航员 <span class="mono">v2.0.2</span></h3>
+            <h3>小小领航员 <span class="mono">v2.1.0</span></h3>
             <p><strong>官方安装包供个人非商业使用，永久免费。</strong>问答大模型需另行接入。第三方云端模型和语音服务可能另行收费。</p>
             <p>Windows 10（2004 或更高版本）或 Windows 11，均需 x64。安装包约 620 MiB，内含中文语音识别、两套本地音色和 WebView2 离线安装组件。</p>
             <div class="site-actions">
-              <a class="button primary" href="https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.0.2/LittleNavigator-2.0.2-Setup-x64.exe">GitHub 下载（EXE）</a>
-              <a class="button" href="https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.0.2/SHA256SUMS.txt">下载校验清单</a>
+              <a class="button primary" href="https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.1.0/LittleNavigator-2.1.0-Setup-x64.exe">GitHub 下载（EXE）</a>
+              <a class="button" href="https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.1.0/SHA256SUMS.txt">下载校验清单</a>
             </div>
             <p>请将校验清单和安装包保存在同一文件夹。</p>
-            <p>安装包未签名。请在 EXE 所在文件夹打开 PowerShell，运行下方命令校验安装程序。<a href="https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.0.2">查看 GitHub 官方发布页</a></p>
-            <pre><code id="hash-command">(Get-FileHash -LiteralPath '.\LittleNavigator-2.0.2-Setup-x64.exe' -Algorithm SHA256).Hash</code></pre>
+            <p>安装包未签名。请在 EXE 所在文件夹打开 PowerShell，运行下方命令校验安装程序。<a href="https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.1.0">查看 GitHub 官方发布页</a></p>
+            <pre><code id="hash-command">(Get-FileHash -LiteralPath '.\LittleNavigator-2.1.0-Setup-x64.exe' -Algorithm SHA256).Hash</code></pre>
             <div class="row"><button id="copy-sha" type="button">复制校验命令</button><span id="copy-status" class="meta" role="status"></span></div>
           </div>
           <ol class="start-steps">
-            <li><div><b>核对文件再安装</b><p>核对 <code>SHA256SUMS.txt</code> 中的 64 个字符，全部一致再安装。升级前请备份设置，选「直接退出」并确认旧版已退出托盘。安装后在「关于」核对 v2.0.2。<a href="guide.html#13-退出更新和卸载">查看升级步骤</a></p></div></li>
+            <li><div><b>核对文件再安装</b><p>核对 <code>SHA256SUMS.txt</code> 中的 64 个字符，全部一致再安装。升级前请备份设置，选「直接退出」并确认旧版已退出托盘。安装后在「关于」核对 v2.1.0。<a href="guide.html#13-退出更新和卸载">查看升级步骤</a></p></div></li>
             <li><div><b>选好耳机和麦克风</b><p>默认启动时会在本机试录约 0.3 秒。先在「语音播报」试听，再到「语音输入」试录转写。<a href="guide.html#start">图解首次设置</a></p></div></li>
-            <li><div><b>接入大模型，启用 AI 工程师</b><p>从旧版升级后，请重新输入一次问答密钥并保存。Windows 会为当前用户加密保存，下次启动可继续使用。<a href="guide.html#06-接入-ai-工程师">查看接入步骤</a></p></div></li>
+            <li><div><b>接入大模型，启用 AI 工程师</b><p>默认本地优先，也可让普通问答优先请求模型。Windows 会为当前用户加密保存，下次启动可继续使用。<a href="guide.html#06-接入-ai-工程师">查看接入步骤</a></p></div></li>
             <li><div><b>在练习赛里问第一句</b><p>进入驾驶位，按住右侧 <kbd>Ctrl</kbd> 说「还剩多少油」，松开听回答。跑完几个有效圈后，再问「这箱油还能跑几圈」。<a href="guide.html#on-track">查看练习步骤</a></p></div></li>
           </ol>
         </div>
@@ -231,6 +231,7 @@
         <h2 id="guide-title">使用指南</h2>
         <div class="guide-grid">
           <div class="release-notes"><div class="section-heading"><h3>版本记录</h3><a href="guide.html">打开 14 章图文指南</a></div>
+            <article><h4 class="mono"><a href="guide.html#v2-1-0">v2.1.0</a></h4><p>改进双窗白屏恢复、模型切换与轻声识别。可选全部问答优先走大模型，进站操作仍由本机判断。</p></article>
             <article><h4 class="mono"><a href="guide.html#v2-0-2">v2.0.2</a></h4><p>修复问答密钥在重启后丢失的问题。Windows 可为当前用户加密保存密钥，也可以在「AI 工程师」里单独清除。</p></article>
             <article><h4 class="mono"><a href="guide.html#v2-0-1">v2.0.1</a></h4><p>修复 Windows 主窗口只能从左上角拖动的问题。现在按住搜索框两侧的空白处也能移动窗口。本地音色显示名改为 Estara 和 Vesperis。</p></article>
             <article><h4 class="mono"><a href="guide.html#v2-0-0">v2.0.0</a></h4><p>新增离线比赛问答、双项查询和短追问。「文字试问」可预检本地匹配分和处理方式。</p></article>
@@ -271,7 +272,7 @@
   </footer>
   <dialog id="site-nav-dialog" aria-labelledby="site-menu-title">
     <div class="menu-head"><h2 id="site-menu-title">官网导航</h2><button type="button" id="site-menu-close" aria-label="关闭官网菜单">关闭</button></div>
-    <nav aria-label="移动端官网导航"><a href="#download">下载 v2.0.2</a><a href="#capabilities">赛中问答</a><a href="#radio">音色试听</a><a href="#race-work">赛道辅助</a><a href="guide.html">使用指南</a><a href="#partners">致谢</a><a href="https://github.com/xxushengcchen/LittleNavigator">GitHub</a></nav>
+    <nav aria-label="移动端官网导航"><a href="#download">下载 v2.1.0</a><a href="#capabilities">赛中问答</a><a href="#radio">音色试听</a><a href="#race-work">赛道辅助</a><a href="guide.html">使用指南</a><a href="#partners">致谢</a><a href="https://github.com/xxushengcchen/LittleNavigator">GitHub</a></nav>
   </dialog>
 </body>
 </html>

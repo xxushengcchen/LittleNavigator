@@ -11,6 +11,7 @@ import socket
 import io
 import time
 import unittest
+import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import Mock, patch
 
@@ -112,6 +113,29 @@ class HttpTransportTests(unittest.TestCase):
     def test_cancel_raises_cancelled(self):
         with self.assertRaises(http_transport.Cancelled):
             http_transport.fetch_bytes("GET", self.url + "/x", cancelled=lambda: True)
+
+    def test_truncated_response_is_never_accepted_or_reused(self):
+        body = io.BytesIO(b"{}")
+        body.headers = {"Content-Length": "10"}
+        with self.assertRaises(http_transport.HttpFailure):
+            http_transport._read_capped(body, 1024)
+
+    def test_http_error_is_closed_without_reading_untrusted_body(self):
+        body = io.BytesIO(b"sensitive response")
+        body.read = Mock(side_effect=AssertionError("不得读取服务端错误正文"))
+        error = urllib.error.HTTPError(self.url, 401, "denied", {}, body)
+        with patch.object(http_transport._OPENER, "open", side_effect=error):
+            with self.assertRaises(http_transport.HttpFailure) as raised:
+                http_transport.fetch_bytes("GET", self.url)
+        self.assertEqual(raised.exception.status, 401)
+        self.assertTrue(body.closed)
+        body.read.assert_not_called()
+
+    def test_thread_start_failure_does_not_occupy_network_slots(self):
+        with patch.object(threading.Thread, "start", side_effect=RuntimeError("no more threads")):
+            for _ in range(3):
+                with self.assertRaisesRegex(http_transport.HttpFailure, "启动网络请求"):
+                    http_transport.fetch_bytes("GET", self.url)
 
 
 class DirectHttpsReuseTests(unittest.TestCase):

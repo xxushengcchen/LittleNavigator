@@ -129,6 +129,7 @@ DEFAULTS: dict[str, Any] = {
     # Windows 可为当前用户加密保存问答密钥，也可用 LITTLE_NAVIGATOR_AI_KEY。
     "ai": {
         "enabled": False,
+        "llm_first": False,
         "thinking_mode": "off",        # off=关闭（默认最快）| low=最低思考强度
         "provider": "custom",          # 仅用于界面预填，不参与运行时逻辑
         "base_url": "",
@@ -486,6 +487,8 @@ def _validate_ai(cfg: dict) -> None:
         raise ValueError("ai 必须是配置对象")
     if not isinstance(ai.get("enabled"), bool):
         raise ValueError("ai.enabled 必须为布尔值")
+    if not isinstance(ai.get("llm_first", False), bool):
+        raise ValueError("ai.llm_first 必须为布尔值")
     if ai.get("thinking_mode") not in THINKING_MODES:
         raise ValueError(f"ai.thinking_mode 必须是 {THINKING_MODES} 之一")
     for key in ("provider", "base_url", "api_key", "model"):

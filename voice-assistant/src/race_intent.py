@@ -77,7 +77,7 @@ def candidate(text: str) -> str | None:
     q = q.replace("圈诉", "圈速").replace("圈素", "圈速").replace("前扯", "前车")
     # SenseVoice 会把“后车”转写成“候车”。仅在有计时或车距线索时纠正。
     if "候车" in q:
-        if re.search(r"候车[室厅站区亭]|公交|火车|车票", q) or not re.search(r"圈|秒|快|慢|差|追|距离|多远|拉开|接近", q):
+        if re.search(r"候车[室厅站区亭]|公交|火车|车票", q) or not re.search(r"圈|秒|快|慢|差|追|距离|多远|离我多近|拉开|接近", q):
             return None
         q = q.replace("候车", "后车")
     q = re.sub(r"([三五35])个(?:完整|单)?圈", r"\1圈", q)

@@ -106,3 +106,59 @@ def test_suppression_removes_only_radio_start_audio():
     intro_frames = int(rate * .028) + int(rate * .025)
     np.testing.assert_array_equal(normal[intro_frames:], suppressed)
     assert len(suppressed) > len(x)
+
+
+@pytest.mark.parametrize("cue", [False, True])
+def test_interrupt_does_not_abort_or_close_a_native_stream_from_another_thread(cue):
+    """模拟设置热切换恰好撞上原生音频写入。不能从取消线程调用原生句柄。"""
+    player = Player()
+    player.enabled = True
+    entered, release = threading.Event(), threading.Event()
+    calls = []
+
+    class Stream:
+        def __init__(self, **kwargs):
+            self.owner = threading.current_thread()
+
+        def start(self):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.close()
+
+        def write(self, data):
+            entered.set()
+            assert release.wait(1)
+
+        def abort(self):
+            calls.append(("abort", self.owner is threading.current_thread()))
+
+        def close(self):
+            calls.append(("close", self.owner is threading.current_thread()))
+
+    class OutputDevice:
+        OutputStream = Stream
+
+        def stop(self):
+            calls.append(("global-stop", False))
+
+    player._sd, player._winsound = OutputDevice(), None
+    samples = np.ones(2400, dtype=np.float32)
+    if cue:
+        assert player.play_cue_async(samples, 24000)
+    else:
+        worker = threading.Thread(target=player.play_stream, args=([(samples, 24000)],))
+        worker.start()
+    try:
+        assert entered.wait(.8)
+        player.stop()
+        assert calls == []
+    finally:
+        release.set()
+        if not cue:
+            worker.join(1)
+    assert player.wait_idle()
+    assert calls == [("abort", True), ("close", True)]

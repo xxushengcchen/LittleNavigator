@@ -14,4 +14,4 @@
 
 源码的商业使用许可不涵盖官方安装包的商业分发，也不授予官方背书或商标使用权。官方安装包适用[安装包最终用户许可](INSTALLER-EULA.md)。模型、第三方依赖、文档、字体、语音与标识等请分别核对[第三方说明](THIRD_PARTY_NOTICES.md)、[素材许可](ASSETS-LICENSE.md)和[商标政策](TRADEMARK.md)。
 
-如需联系维护者咨询商标或合作事宜，可发送邮件至 **[akaiwakamimeclerc@gmail.com](mailto:akaiwakamimeclerc@gmail.com)**。
+如需咨询商标或合作事宜，请在 [GitHub Issues](https://github.com/xxushengcchen/LittleNavigator/issues) 简述非敏感需求。请勿公开个人联系方式或商业资料。

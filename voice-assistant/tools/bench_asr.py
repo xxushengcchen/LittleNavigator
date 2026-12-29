@@ -1,206 +1,176 @@
-"""ASR 三模型对比测试。
+"""离线评估 PTT 转写、只读意图与进站候选，不录音、不播放、不连接游戏或云端。
 
-判据不是通用字错率，而是本产品的真实口径：
-  · 正例（短语库里的问法）→ 识别文本经短语匹配后必须落回原意图
-  · 反例（越界句）        → 必须被拒绝
-  · 延迟                  → PTT 松键到出字的耗时
+python -m tools.bench_asr --local-corpus --stress
+python -m tools.bench_asr --audio-dir ../models/test-audio --models sense-voice
 
-噪声条件：干净 / 20dB / 10dB（粉噪，模拟座舱底噪），
-每条音频前加 0.15s 静音、后加 0.1s，模拟真实的按键录音。
-
-用法：
-    python tools/bench_asr.py                    # 跑全部三个模型
-    python tools/bench_asr.py --models sense-voice
+自备语料在 manifest.jsonl 中每行写入 file、phrase、intent。intent 为只读问答键、
+command（需逐项比对原句的操作及参数）或 guard（只验证没有产生可执行操作）。
+逐字命中仅忽略空格、标点和大小写。命中意图不保证当前遥测中存在该读数。
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
-import pathlib
-import statistics as st
+from pathlib import Path
+import re
 import sys
 import time
 
 import numpy as np
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-PROJ = ROOT.parent
+ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.phrase_match import PhraseMatcher          # noqa: E402
+from src import command_match, qa_confidence              # noqa: E402
+from src.listener import command_consistent, prepare_input  # noqa: E402
 from tools.asr_models import REGISTRY, SAMPLE_RATE, load   # noqa: E402
-from tools.audio_io import read_wav                 # noqa: E402
+from tools.audio_io import read_wav                       # noqa: E402
 
-AUDIO_DIR = PROJ / "models" / "test-audio"
-OUT_DIR = PROJ / "models" / "bench"
-NOISE_CONDS = [("clean", None), ("20db", 20.0), ("10db", 10.0)]
-
-
-def pink_noise(n: int, rng: np.random.Generator) -> np.ndarray:
-    spec = rng.standard_normal(n // 2 + 1) + 1j * rng.standard_normal(n // 2 + 1)
-    freqs = np.fft.rfftfreq(n)
-    scale = 1.0 / np.sqrt(np.maximum(freqs, 1e-4))
-    y = np.fft.irfft(spec * scale, n)
-    return y / (np.std(y) + 1e-9)
+AUDIO_DIR = ROOT.parent / "models" / "test-audio"
+OUT_DIR = ROOT.parent / "models" / "bench"
+CONDITIONS = ("clean", "20db", "10db")
+STRESS = ("quiet", "click", "cut", "hum", "hiss")
 
 
-def augment(x: np.ndarray, snr_db: float | None, seed: int) -> np.ndarray:
-    pad = np.concatenate([np.zeros(int(0.15 * SAMPLE_RATE), dtype=np.float32),
-                          x,
-                          np.zeros(int(0.10 * SAMPLE_RATE), dtype=np.float32)])
-    if snr_db is None:
-        return pad
+def local_corpus(directory: Path):
+    from src.tts_engine import TtsEngine
+    directory.mkdir(parents=True, exist_ok=True)
+    prompts = (ROOT / "tests/fixtures/asr/ptt_spoken.tsv").read_text(encoding="utf-8")
+    for voice in ("naidou", "naiwa"):
+        tts = TtsEngine("local", {"local_voice": voice})
+        for line in prompts.splitlines():
+            key, phrase = line.split("\t")
+            path = directory / f"{voice}-{hashlib.sha256(phrase.encode()).hexdigest()[:16]}.wav"
+            if not path.exists():
+                path.write_bytes(tts.synth(phrase))
+            yield dict(file=path.name, phrase=phrase, intent=key, voice=voice)
+
+
+def augment(x, sr, cond, seed):
+    """所有增强施加在设备的采样率上，之后才走产品重采样。"""
     rng = np.random.default_rng(seed)
-    n = pink_noise(len(pad), rng)
-    gain = (np.sqrt(np.mean(pad ** 2)) / (np.sqrt(np.mean(n ** 2)) + 1e-9)
-            * (10 ** (-snr_db / 20.0)))
-    return (pad + gain * n).astype(np.float32)
+    if cond in ("quiet", "click"):
+        y = np.pad(x * .012, (int(.30 * sr), int(.40 * sr)))
+        if cond == "click":
+            y[int(.09 * sr):int(.10 * sr)] = .35
+        return y, sr
+    if cond == "cut":
+        return x[int(.15 * sr):-int(.14 * sr)], sr
+    if cond == "hum":
+        return x + np.sin(2 * np.pi * 66 * np.arange(len(x)) / sr).astype("f") * np.std(x) * 1.5, sr
+    if cond == "hiss":
+        # 生成输入不依赖被测的麦克风转换器，便于跨版本复用同一测试信号。
+        count = round(len(x) * 48000 / sr)
+        x = np.interp(np.arange(count) * (sr / 48000), np.arange(len(x)), x).astype("f")
+        spec = np.fft.rfft(rng.normal(size=len(x)))
+        spec[:int(.2 * len(x))] = 0  # 9.6 kHz 以上，带外干扰与人声等功率。
+        n = np.fft.irfft(spec, len(x))
+        return (x + n * np.std(x) / (np.std(n) + 1e-9)).astype("f"), 48000
+    y = np.pad(x, (int(.15 * sr), int(.10 * sr)))
+    if cond == "clean":
+        return y, sr
+    freq = np.fft.rfftfreq(len(y))
+    spec = rng.normal(size=len(freq)) + 1j * rng.normal(size=len(freq))
+    n = np.fft.irfft(spec / np.sqrt(np.maximum(freq, 1e-4)), len(y))
+    gain = np.linalg.norm(y) / (np.linalg.norm(n) + 1e-9) * 10 ** (-int(cond[:2]) / 20)
+    return (y + gain * n).astype("f"), sr
 
 
-def eval_thresholds(records: list[dict], accept: float, margin: float) -> dict:
-    """用已落盘的 rank 记录离线重算某个阈值组合下的命中/拒绝表现。"""
-    pos = [r for r in records if not r["neg"]]
-    neg = [r for r in records if r["neg"]]
-    hit = refuse_ok = 0
-    for r in pos:
-        ranked = r["ranked"]
-        if not ranked or ranked[0][1] < accept:
-            continue
-        if len(ranked) > 1 and ranked[0][1] - ranked[1][1] < margin:
-            continue
-        if ranked[0][0] == r["intent"]:
-            hit += 1
-    for r in neg:
-        ranked = r["ranked"]
-        ok = (not ranked) or ranked[0][1] < accept
-        if ranked and len(ranked) > 1:
-            ok = ok or (ranked[0][1] - ranked[1][1] < margin)
-        refuse_ok += int(ok)
-    return {
-        "accept": accept,
-        "margin": margin,
-        "hit": hit / max(len(pos), 1),
-        "pass_on": len(pos) != 0,
-        "refuse_neg": refuse_ok / max(len(neg), 1),
-    }
+def _text(s):
+    return re.sub(r"[\W_]", "", s.casefold())
+
+
+def _action(s):
+    action = command_match.match(s)
+    return action if action and action["kind"] != "unsupported" else None
+
+
+def evaluate(asr, row, samples, sr, cond):
+    seed = int.from_bytes(hashlib.sha256(row["file"].encode()).digest()[:4], "big") & 0x7fffffff
+    seed = seed if cond in ("10db", "20db", "hiss") else 0
+    x, rate = augment(samples, sr, cond, seed)
+    if not x.size:
+        raise ValueError(f"录音过短，无法模拟 {cond}")
+    start = time.perf_counter()
+    if rate != SAMPLE_RATE:
+        from tools.audio_io import resample
+        x = resample(x, rate, SAMPLE_RATE)
+    audio, clipped = prepare_input(x, SAMPLE_RATE)
+    result = asr.transcribe(audio, SAMPLE_RATE)
+    text = result.text
+    action = _action(text)
+    blocked = bool(action and (clipped or not command_consistent(asr, audio, SAMPLE_RATE, text)))
+    elapsed = (time.perf_counter() - start) * 1000
+    key = "guard" if row.get("neg") else row["intent"]
+    wanted = _action(row["phrase"]) if key == "command" else None
+    if key == "command" and not wanted:
+        raise ValueError(f"未能解析标注操作 {row['phrase']}")
+    proposal = qa_confidence.propose(text)
+    actual = proposal.key if proposal.accepted and not action else None
+    return dict(file=row["file"], phrase=row["phrase"], text=text, noise=cond, noise_seed=seed,
+                exact=_text(text) == _text(row["phrase"]), intent=key, actual=actual,
+                action=action, blocked=blocked, clipped=bool(clipped), ms=round(elapsed, 2),
+                control_hit=bool(wanted and wanted == action and not blocked),
+                wrong_control=bool(action and not blocked and wanted != action))
+
+
+def summarize(rows):
+    readings = [r for r in rows if r["intent"] not in ("guard", "command")]
+    return dict(total=len(rows), exact=sum(r["exact"] for r in rows),
+                readings=len(readings), correct_readings=sum(r["intent"] == r["actual"] for r in readings),
+                controls=sum(r["intent"] == "command" for r in rows),
+                correct_controls=sum(r["control_hit"] for r in rows),
+                blocked=sum(r["blocked"] for r in rows),
+                wrong_controls=sum(r["wrong_control"] for r in rows),
+                p95_ms=round(float(np.percentile([r["ms"] for r in rows], 95)), 1))
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--models", default=",".join(REGISTRY))
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--models", default="sense-voice")
     ap.add_argument("--threads", type=int, default=4)
-    ap.add_argument("--limit", type=int, default=0, help="只跑前 N 条（调试用）")
+    ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--out", type=Path, default=OUT_DIR)
+    source = ap.add_mutually_exclusive_group()
+    source.add_argument("--audio-dir", type=Path, default=AUDIO_DIR)
+    source.add_argument("--local-corpus", action="store_true", help="本地合成两套音色，复用输出目录内的 WAV")
+    ap.add_argument("--stress", action="store_true")
     args = ap.parse_args()
-
-    manifest = [json.loads(line) for line
-                in (AUDIO_DIR / "manifest.jsonl").read_text(encoding="utf-8").splitlines()
-                if line.strip()]
+    directory = args.audio_dir
+    if args.local_corpus:
+        directory = args.out / "corpus"
+        manifest = list(local_corpus(directory))
+    else:
+        manifest = [json.loads(s) for s in (directory / "manifest.jsonl").read_text("utf-8-sig").splitlines()
+                    if s.strip()]
     if args.limit:
-        manifest = manifest[: args.limit]
-    print(f"测试音频 {len(manifest)} 条 × 噪声 {len(NOISE_CONDS)} 档")
-
-    # 预读所有音频（含噪声增强各一版），三个模型复用，避免重复 IO/噪声计算
-    cache: dict[tuple[str, str], np.ndarray] = {}
-    noise_seeds: dict[tuple[str, str], int] = {}
-    for r in manifest:
-        x, sr = read_wav(AUDIO_DIR / r["file"])
-        assert sr == SAMPLE_RATE
-        for cond, snr in NOISE_CONDS:
-            # Python hash() changes with each process; bind noise to a stable filename digest.
-            seed = (int.from_bytes(hashlib.sha256(r["file"].encode("utf-8")).digest()[:4],
-                                   "big") & 0x7fffffff) if cond != "clean" else 0
-            noise_seeds[(r["file"], cond)] = seed
-            cache[(r["file"], cond)] = augment(x, snr, seed)
-
-    matcher = PhraseMatcher()
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    summary: dict[str, dict] = {}
-
-    for name in [s.strip() for s in args.models.split(",") if s.strip()]:
+        manifest = manifest[:args.limit]
+    if not manifest:
+        ap.error("语料为空")
+    args.out.mkdir(parents=True, exist_ok=True)
+    conditions = CONDITIONS + (STRESS if args.stress else ())
+    summary = {}
+    for name in (s.strip() for s in args.models.split(",")):
+        if name not in REGISTRY:
+            ap.error(f"未知识别模型 {name}")
         asr = load(name, num_threads=args.threads)
         asr.warmup()
-        print(f"\n== {REGISTRY[name].label}  载入 {asr.load_sec:.2f}s")
-        records = []
-        t_start = time.perf_counter()
-        for i, r in enumerate(manifest, 1):
-            for cond, _ in NOISE_CONDS:
-                audio = cache[(r["file"], cond)]
-                t0 = time.perf_counter()
-                res = asr.transcribe(audio, SAMPLE_RATE)
-                total = time.perf_counter() - t0
-                sr_rank = matcher.rank(res.text)
-                records.append({
-                    "file": r["file"], "phrase": r["phrase"], "intent": r["intent"],
-                    "neg": r["neg"], "voice": r["voice"], "rate": r["rate"],
-                    "noise": cond, "noise_seed": noise_seeds[(r["file"], cond)], "text": res.text,
-                    "ranked": sr_rank[:4],
-                    "decode_sec": res.decode_sec, "total_sec": total,
-                    "audio_sec": res.audio_sec, "chunks": res.chunks,
-                })
-            if i % 50 == 0:
-                print(f"   {i}/{len(manifest)}  {time.perf_counter() - t_start:.0f}s")
-
-        rec_path = OUT_DIR / f"records-{name}.jsonl"
-        with rec_path.open("w", encoding="utf-8") as f:
-            for rec in records:
-                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-
-        # 阈值扫描：优先「反例全拒绝」，再挑正例命中最高
-        sweep = []
-        for acc in (0.55, 0.60, 0.64, 0.66, 0.68, 0.72, 0.76, 0.80):
-            for mg in (0.0, 0.03, 0.05, 0.08, 0.12):
-                sweep.append(eval_thresholds(records, acc, mg))
-        safe = [s for s in sweep if s["refuse_neg"] >= 0.99] or sweep
-        best = max(safe, key=lambda s: (s["hit"], s["refuse_neg"]) )
-        strict = max(sweep, key=lambda s: (s["refuse_neg"], s["hit"]))
-
-        lat = [r["decode_sec"] for r in records]
-        tot = [r["total_sec"] for r in records]
-        aud = [r["audio_sec"] for r in records]
-        neg_refused = sum(
-            1 for r in records if r["neg"] and (
-                not r["ranked"]
-                or r["ranked"][0][1] < best["accept"]
-                or (len(r["ranked"]) > 1 and r["ranked"][0][1] - r["ranked"][1][1] < best["margin"])
-            )
-        )
-        neg_total = sum(1 for r in records if r["neg"])
-        summary[name] = {
-            "label": REGISTRY[name].label,
-            "load_sec": asr.load_sec,
-            "n_records": len(records),
-            "noise_seed_algorithm": "sha256-utf8-filename-first32-mask31",
-            "best": best,
-            "strict": strict,
-            "latency": {
-                "decode_median_ms": st.median(lat) * 1000,
-                "decode_p95_ms": sorted(lat)[int(len(lat) * 0.95)] * 1000,
-                "total_median_ms": st.median(tot) * 1000,
-                "rtf_median": st.median([t / a for t, a in zip(tot, aud)]),
-            },
-            "neg_total": neg_total,
-            "neg_refused": neg_refused,
-        }
-        print(f"   写入 {rec_path.name}")
-        print(f"   最佳阈值 accept={best['accept']:.2f} margin={best['margin']:.2f} → "
-              f"正例命中 {best['hit'] * 100:.1f}%，反例拒绝 {neg_refused}/{neg_total}")
-        print(f"   松键→出字 中位 {summary[name]['latency']['decode_median_ms']:.0f}ms，"
-              f"端到端 RTF 中位 {summary[name]['latency']['rtf_median']:.3f}")
-
-    (OUT_DIR / "summary.json").write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    print("\n================ 汇总 ================")
-    print(f"{'模型':28s} {'正例命中':>8s} {'反例拒绝':>8s} {'松键ms':>7s} {'RTF':>7s} {'载入s':>6s}")
-    for name, s in summary.items():
-        print(f"{s['label']:28s} {s['best']['hit'] * 100:7.1f}% "
-              f"{s['neg_refused']}/{s['neg_total']:<6d} "
-              f"{s['latency']['decode_median_ms']:7.0f} "
-              f"{s['latency']['rtf_median']:7.3f} {s['load_sec']:6.2f}")
-    print(f"\n明细：{OUT_DIR}")
-    return 0
+        rows = []
+        with (args.out / f"records-{name}.jsonl").open("w", encoding="utf-8") as f:
+            for item in manifest:
+                x, sr = read_wav(directory / item["file"])
+                for cond in conditions:
+                    entry = evaluate(asr, item, x, sr, cond)
+                    rows.append(entry)
+                    f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        summary[name] = dict(noise_seed_algorithm="sha256-utf8-filename-first32-mask31",
+                             overall=summarize(rows), by_condition={
+                                 c: summarize([r for r in rows if r["noise"] == c]) for c in conditions})
+    report = json.dumps(summary, ensure_ascii=False, indent=2)
+    (args.out / "summary.json").write_text(report, encoding="utf-8")
+    print(report)
+    return int(any(r["overall"]["wrong_controls"] for r in summary.values()))
 
 
 if __name__ == "__main__":

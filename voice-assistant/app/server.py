@@ -47,6 +47,8 @@ import yaml  # noqa: E402
 
 from src import config as cfg_mod           # noqa: E402
 from src.engine import Assistant            # noqa: E402
+from src.feedback import Feedback           # noqa: E402
+from src.http_transport import URL_CREDENTIAL_ERROR, url_contains_credentials  # noqa: E402
 from src.listener import PttListener, check_input_device, resolve_vk  # noqa: E402
 from src.query_class import classify        # noqa: E402
 from src.updates import check_for_update    # noqa: E402
@@ -170,6 +172,7 @@ class Service:
         self.lock = threading.RLock()
         self.listener_lock = threading.RLock()
         self.api_token = secrets.token_urlsafe(32)
+        self.feedback = Feedback()
         self.log = RingLog()
         self.cfg_path = cfg_path
         self.cfg = cfg_mod.load(cfg_path)
@@ -257,11 +260,17 @@ class Service:
             from src.query_class import QueryKind
             kind = QueryKind(rec.get("kind") or QueryKind.UNKNOWN.value)
             ai_rec = self.asst.ask_ai(text, kind, source=source, extra=rec)
-            self.last_ask = ai_rec
+            if self.last_ask is rec:
+                self.last_ask = ai_rec
             return ai_rec
         except Exception as exc:       # noqa: BLE001
-            self.log.write(f"AI 转交失败：{exc}\n")
-            return rec
+            reason = "AI 问答失败，请检查模型设置后重试"
+            self.log.write(f"{reason}（{type(exc).__name__}）\n")
+            failed = {"q": text, "source": source, "ok": False, "layer": "ai_error", "reason": reason}
+            if self.last_ask is rec:
+                self.last_ask = failed
+                self.asst._live(state="error", answer="", error=reason)
+            return failed
 
     def stop_listener(self) -> dict:
         with self.listener_lock:
@@ -335,6 +344,7 @@ class Service:
             "sim": self.sim,
             "desktop": self.desktop_mode,
             "app": {"version": app_version(),
+                    "feedback_available": Feedback.available(),
                     "author": "xushengchen from Moondrop-Dox Racing"},
             "telemetry": self.asst.snapshot_fields(snap),
             "ptt": {
@@ -659,7 +669,11 @@ class Service:
         if not base or not key:
             return {"ok": False, "models": [],
                     "error": "还没有保存可用的模型地址与密钥"}
-        return list_models(str(base), str(key))
+        result = list_models(str(base), str(key))
+        current = self.cfg.get("ai") or {}
+        if any(current.get(k) != ai.get(k) for k in ("provider", "base_url", "api_key")):
+            return {"ok": False, "models": [], "error": "模型设置已更改，请重新拉取模型"}
+        return result
 
     def ai_test(self) -> dict:
         """测试大模型连通性：连通性 + 往返延迟。"""
@@ -716,7 +730,7 @@ class Service:
     def ai_review(self) -> dict:
         """赛后复盘：列出本场走过模型的问答。"""
         rows = []
-        for rec in getattr(self.asst, "history", []) or []:
+        for rec in list(getattr(self.asst, "history", []) or []):
             if not rec.get("ai_text"):
                 continue
             rows.append({"id": rec.get("review_id"), "q": rec.get("q"),
@@ -913,12 +927,13 @@ class Service:
     def configure(self, patch: dict) -> dict:
         """写 config.local.yaml（覆盖层）并尽力热生效。"""
         allowed = {"ui": {"theme", "auto_listen"},
+                   "proactive_radio": {"enabled"},
                    "asr": {"model", "num_threads"},
                    "car_control": {"enabled", "verify"},
                    "ai": {"enabled", "provider", "base_url", "model",
                           "api_key", "timeout_s", "max_tokens",
                           "max_answer_chars", "rate_limit_per_min",
-                          "tts", "thinking_mode"},
+                          "tts", "thinking_mode", "llm_first"},
                    "ptt": {"vk", "binding", "min_hold_ms", "max_hold_s", "poll_ms", "input_device"},
                    "playback": {"enabled", "volume", "device"},
                    "overlay": {"enabled", "opacity", "corner", "margin",
@@ -943,6 +958,11 @@ class Service:
                     raise ValueError(f"不支持的配置项：{section}.{key}")
         candidate = cfg_mod._merge(self.cfg, patch)
         cfg_mod.validate(candidate)
+        # 只拒绝本次提交的地址。旧版含凭据的 URL 不应阻止启动或其他设置保存。
+        ai_patch = patch.get("ai", {})
+        for service in (ai_patch, ai_patch.get("tts", {})):
+            if url_contains_credentials(service.get("base_url", "")):
+                raise ValueError(URL_CREDENTIAL_ERROR)
         if "model" in patch.get("asr",{}):
             subdir, names = {
                 "sense-voice": ("sense-voice", ["model.int8.onnx","tokens.txt"]),
@@ -1087,7 +1107,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- 工具 ----
     def _json(self, obj, code: int = 200) -> None:
-        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        # 旧配置若含孤立代理项，仍允许打开设置页修正。
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8", errors="replace")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -1123,7 +1144,12 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("请求体过大")
         if not n:
             return {}
-        result = json.loads(self.rfile.read(n).decode("utf-8"))
+        try:
+            result = json.loads(self.rfile.read(n).decode("utf-8"))
+            # json.loads 接受转义后的孤立代理项和非有限数字，不能让它们进入运行态或磁盘。
+            json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        except (ValueError, RecursionError, OverflowError):
+            raise ValueError("请求含无效 JSON、字符或数字，请检查后重试。") from None
         if not isinstance(result, dict):
             raise ValueError("请求必须为 JSON 对象")
         return result
@@ -1278,6 +1304,11 @@ class Handler(BaseHTTPRequestHandler):
                 if body:
                     raise ValueError("模型列表不接受参数，请先保存配置")
                 self._json(self.service.ai_models())
+            elif u.path in ("/api/feedback/preview", "/api/feedback/send"):
+                ai = self.service.cfg["ai"]
+                self._json(self.service.feedback.handle(
+                    body, preview=u.path.endswith("/preview"),
+                    private=(self.service.api_token, ai.get("api_key"), ai.get("tts", {}).get("api_key"))))
             elif u.path == "/api/updates/check":
                 if body:
                     raise ValueError("检查更新不接受自定义参数")

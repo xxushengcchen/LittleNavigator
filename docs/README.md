@@ -2,7 +2,7 @@
 
 第一次使用，请打开 **[从下载安装到第一次上赛道](guide/user-guide.md)**。按顺序跟着做，先确认麦克风能识别、耳机能播放，再在练习赛中完成第一次本地问答。
 
-[仓库首页](../README.md) · [下载 Windows 安装版 v2.0.2](https://github.com/xxushengcchen/LittleNavigator/releases/latest) · [版本更新记录](../RELEASE_NOTES.md)
+[仓库首页](../README.md) · [下载 Windows 安装版 v2.1.0](https://github.com/xxushengcchen/LittleNavigator/releases/latest) · [版本更新记录](../RELEASE_NOTES.md)
 
 ## 玩家指南
 
@@ -11,6 +11,7 @@
 | 选安装包、设说话键、开始问答、排查没声音或听不懂 | [完整使用指南](guide/user-guide.md) |
 | 移动主窗口，了解标题栏上的可拖动区域 | [v2.0.1 窗口拖动指南](guide/v2.0.1-window.md) |
 | 不接模型，练习查油量、圈速和邻车 | [离线问答练习（适用于 v2.0 系列）](guide/v2.0.0-offline-qa.md) |
+| 调整问答方式、检查语音和定位白屏 | [v2.1.0 设置说明](guide/v2.1.0-settings.md) |
 | 重启后继续使用已保存的问答密钥 | [保存和清除问答密钥](guide/v2.0.2-ai-key.md) |
 | 从旧版升级，确认设置和进站读数 | [升级与备份](guide/user-guide.md#13-退出更新和卸载) · [赛前核对单](guide/user-guide.md#赛前核对单) |
 | 试听并切换两款本地中文播报音色 | [Estara 与 Vesperis 对比试听](guide/user-guide.md#03-先让耳机出声) |
@@ -36,6 +37,7 @@
 
 | 版本系列 | 逐版发布说明，按新到旧排列 |
 | --- | --- |
+| v2.1 | [v2.1.0](releases/v2.1.0.md) |
 | v2.0 | [v2.0.2](releases/v2.0.2.md) · [v2.0.1](releases/v2.0.1.md) · [v2.0.0](releases/v2.0.0.md) |
 | v1.9 | [v1.9.5](releases/v1.9.5.md) · [v1.9.0](releases/v1.9.0.md) |
 | v1.7 | [v1.7.0](releases/v1.7.0.md) |

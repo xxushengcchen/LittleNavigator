@@ -18,7 +18,7 @@ import re
 import time
 
 from . import ai_constants as const
-from . import answer_checks, numbers as numbers_mod, race_context
+from . import answer_checks, http_transport, numbers as numbers_mod, race_context
 from .ai_learn import LearnStore, fill_template
 from .llm_engine import (AdaptiveBreaker, LlmClient, LlmError,
                          estimate_prompt_tokens)
@@ -180,6 +180,7 @@ class AiPipeline:
                               if ai.get("thinking_mode") in ("off", "low")
                               else "off")
 
+        self.retired = threading.Event()
         self.client: LlmClient | None = None
         if all(isinstance(ai.get(k), str) and ai[k].strip() for k in ("base_url", "api_key", "model")):
             self.client = LlmClient(
@@ -187,7 +188,7 @@ class AiPipeline:
                 ai.get("model", ""),
                 timeout_s=ai.get("timeout_s", const.LLM_DEADLINE_HARD_MAX),
                 max_tokens=ai.get("max_tokens", const.MAX_OUTPUT_TOKENS_HARD),
-                thinking_mode=self.thinking_mode)
+                thinking_mode=self.thinking_mode, cancelled=self.retired.is_set)
 
         if tts is not None:
             self.tts: TtsEngine | None = tts
@@ -247,6 +248,8 @@ class AiPipeline:
         initial_age = max(0., time.time() - captured) if isinstance(captured, (int, float)) else 0.
 
         def is_cancelled() -> bool:
+            if getattr(self, "retired", None) is not None and self.retired.is_set():
+                return True
             if cancelled is None:
                 return False
             try:
@@ -352,6 +355,9 @@ class AiPipeline:
             return done(AiResult(reason="问得太频繁了：这一分钟的 AI 额度已经用完，稍后再问"))
         try:
             payload = self.client.ask(ctx, question)
+        except http_transport.Cancelled:
+            self.breaker.cancel_probe()
+            return done(self._mark_cancelled(AiResult()))
         except LlmError as exc:
             cause = exc.__cause__
             timed_out = (isinstance(cause, TimeoutError)
@@ -378,7 +384,7 @@ class AiPipeline:
             return done(AiResult(reason="模型返回格式异常：refused 不是布尔值"))
         if refused:
             reason = payload.get("reason")
-            return done(AiResult(reason=(reason.strip() if isinstance(reason, str)
+            return done(AiResult(reason=(reason.strip()[:120] if isinstance(reason, str)
                                          and reason.strip() else "模型拒绝回答")))
         answer = payload.get("answer")
         if answer is not None and not isinstance(answer, str):
@@ -386,9 +392,16 @@ class AiPipeline:
         text = (answer or "").strip()
         if not text:
             return done(AiResult(reason="模型没有给出回答"))
+        if issue := answer_checks.check_length(answer, self.max_answer_chars):
+            return done(AiResult(reason="校验未通过：" + issue, checks={"length": "fail"}))
+        if any(ord(ch) < 32 and ch not in "\n\r\t" for ch in answer):
+            return done(AiResult(reason="模型回复含无效字符"))
         data_used = payload.get("data_used")
         if data_used is not None and not isinstance(data_used, list):
             return done(AiResult(reason="模型返回格式异常：data_used 不是列表"))
+        if data_used and (len(data_used) > 64 or any(
+                not isinstance(name, str) or len(name) > 128 for name in data_used)):
+            return done(AiResult(reason="模型返回格式异常：数据引用无效"))
         dynamic = payload.get("dynamic")
         if dynamic is not None and not isinstance(dynamic, bool):
             return done(AiResult(reason="模型返回格式异常：dynamic 不是布尔值"))

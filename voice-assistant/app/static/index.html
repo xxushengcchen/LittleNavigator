@@ -77,6 +77,10 @@
           <div class="ira-navgroup">
             <div class="ira-navgroup-title">工具</div>
             <button type="button" class="ira-navbtn" id="ira-tab-debug" data-nav="debug" aria-controls="ira-panel-debug"><i data-lucide="terminal" aria-hidden="true"></i><span>文字试问</span></button>
+            <button type="button" class="ira-navbtn" id="ira-feedback-open" aria-haspopup="dialog" aria-controls="ira-feedback">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 14a4 4 0 0 1-4 4H9l-6 4V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4zM12 7v4m0 3v.1"/></svg>
+              <span>反馈问题</span>
+            </button>
           </div>
         </nav>
         <footer class="ira-navfoot">
@@ -202,8 +206,12 @@
               <h1 id="heading-log">问答记录</h1>
               <p class="view-description">导出文件包含本地问答、运行日志和环境信息，分享前请检查内容。</p>
             </div>
-            <button class="ira-btn" type="button" id="ira-export-logs">导出日志</button>
+            <div class="ira-row"><button class="ira-btn" type="button" id="ira-log-refresh">刷新记录</button>
+              <button class="ira-btn" type="button" id="ira-export-logs">导出日志</button></div>
           </div>
+          <div id="ira-export-status" role="status" class="ira-meta"></div>
+          <label class="sr-only" for="ira-log-search">搜索最近的问答</label>
+          <input class="ira-input" type="search" id="ira-log-search" placeholder="搜索最近的提问或回答" autocomplete="off" maxlength="100">
           <div class="ira-vmeta" aria-live="polite"></div>
           <div class="ira-filters" role="group" aria-label="记录筛选">
             <button class="ira-filterbtn is-active" data-logfilter="all" aria-pressed="true" type="button">全部记录</button>
@@ -269,14 +277,14 @@
           <div class="ira-vhead">
             <div>
               <h1 id="heading-ai">AI 工程师</h1>
-              <p class="view-description">连接你的大模型接口，配置游戏内 Overlay 与赛后复盘学习库。</p>
+              <p class="view-description">设置问答方式、游戏内 Overlay 和赛后复盘。</p>
             </div>
             <span class="ira-savehint" data-savehint role="status"></span>
           </div>
           <div class="ira-card settings-sheet"></div>
           <section class="review-section">
             <h2>赛后复盘</h2>
-            <p class="ira-meta">确认正确的 AI 回答会沉淀进本地学习库，下次同问题直接秒答。</p>
+            <p class="ira-meta">确认正确的回答会存入本地学习库。选择全部问答优先走大模型时，会跳过学习库。</p>
             <div class="ira-card ira-review"></div>
           </section>
         </section>
@@ -298,14 +306,14 @@
           <div class="ira-vhead">
             <div>
               <h1 id="heading-debug">文字试问</h1>
-              <p class="view-description">本地可查排名、天气、车况、燃油、圈速和前后车。点选示例只做预检，不会播报或更改进站设置。</p>
+              <p class="view-description">按 Enter 或点示例只做本地预检。核对处理方式后，再决定是否执行。</p>
             </div>
           </div>
           <div class="ira-debug">
             <section class="ira-card">
-              <h2>输入一句话</h2>
+              <h2>想问什么？</h2>
               <form id="ira-qform" class="ira-qrow">
-                <label for="ira-q">提问内容</label>
+                <label class="sr-only" for="ira-q">提问内容</label>
                 <textarea class="ira-input" id="ira-q" name="question" rows="2" autocomplete="off" maxlength="512" required>还剩多少油</textarea>
               </form>
               <div class="ira-examples">
@@ -337,7 +345,16 @@
                   </div>
                 </details>
               </div>
-              <div class="ira-funnel">
+              <div class="execution-area">
+                <div class="ira-row">
+                  <button class="ira-btn" type="button" id="ira-send">本地预检</button>
+                  <button class="ira-btn ira-btn-primary" type="button" data-audition disabled>发送并播报</button>
+                  <button type="button" class="text-button" id="debug-pit-settings" data-go="pit" hidden>检查进站设置 ↗</button>
+                </div>
+                <p class="ira-meta" role="status" data-dbg-note>预检不会调用大模型、改车或播报。</p>
+                <div class="debug-answer" aria-live="polite" data-dbg-answer hidden></div>
+              </div>
+              <div class="ira-funnel" hidden>
                 <div class="ira-frow">
                   <span class="ira-fname">问答与指令预检</span>
                   <span class="ira-fstate" data-dbg-l1-state data-state="skip">等待预检</span>
@@ -357,15 +374,6 @@
               <div class="ira-metarow">
                 <span class="ira-badge" data-dbg-intent>等待输入</span>
                 <span class="ira-meta" data-dbg-totaltime>预检耗时 — ms</span>
-              </div>
-              <div class="execution-area">
-                <div class="ira-row">
-                  <button class="ira-btn" type="button" id="ira-send">预检链路</button>
-                  <button class="ira-btn ira-btn-primary" type="button" data-audition disabled>发送并播报</button>
-                  <button type="button" class="text-button" id="debug-pit-settings" data-go="pit" hidden>检查进站设置 ↗</button>
-                </div>
-                <p class="ira-meta" data-dbg-note>预检本身不会调用大模型、改车或播报。</p>
-                <div class="debug-answer" data-dbg-answer hidden></div>
               </div>
             </section>
             <section class="ira-card">
@@ -392,6 +400,21 @@
     <input class="ira-input" type="search" name="command" id="ira-command-input" placeholder="搜索页面或输入问题…" autocomplete="off" maxlength="512" aria-describedby="ira-command-hint" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="ira-command-results">
     <div class="command-results" id="ira-command-results" role="listbox" aria-label="匹配的页面与试问操作"></div>
     <p class="ira-meta" id="ira-command-hint"><kbd>↑</kbd> <kbd>↓</kbd> 选择 · <kbd>Enter</kbd> 打开 · <kbd>Esc</kbd> 关闭</p>
+  </dialog>
+  <dialog class="ira-dialog" id="ira-feedback" aria-labelledby="feedback-title" aria-describedby="feedback-policy">
+    <div class="dialog-header"><h2 id="feedback-title">反馈问题</h2><button class="ira-btn quiet" type="button" data-close-dialog aria-label="关闭反馈">×</button></div>
+    <p id="feedback-policy">本版未开通收件服务。可以在本机检查并复制描述，不会上传任何内容。</p>
+    <div class="feedback-label"><label for="feedback-text">问题描述</label><span id="feedback-count" class="ira-num">0 / 600</span></div>
+    <textarea class="ira-input" id="feedback-text" rows="5" maxlength="600" autofocus autocomplete="off" spellcheck="false" aria-describedby="feedback-hint" placeholder="例如，保存模型设置后窗口变白，重启后恢复。"></textarea>
+    <p class="ira-hint" id="feedback-hint">请删去姓名、联系方式、密钥、文件路径和其他隐私。自动检查可能有遗漏。关闭后清空内容。</p>
+    <label id="feedback-opt" hidden><input type="checkbox" role="switch" id="feedback-confirm">我已核对文字，允许本次通过 Google 转交</label>
+    <p role="status" id="feedback-status"></p>
+    <div class="ira-row">
+      <button class="ira-btn ira-btn-primary" type="button" id="feedback-preview" disabled>检查并预览</button>
+      <button class="ira-btn ira-btn-primary" type="button" id="feedback-send" hidden disabled>发送反馈</button>
+      <button class="ira-btn" type="button" id="feedback-edit" hidden>修改</button>
+      <button class="ira-btn" type="button" id="feedback-copy" hidden>复制描述</button>
+    </div>
   </dialog>
   <dialog class="ira-dialog" id="ira-about" aria-labelledby="ira-about-title">
     <div class="dialog-header"><h2 id="ira-about-title">关于小小领航员</h2><button class="ira-btn quiet" type="button" data-close-dialog aria-label="关闭关于">×</button></div>

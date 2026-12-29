@@ -114,6 +114,11 @@ _QUALIFIER = re.compile(
 
 # 固定搭配中的同音转写。只重试只读目录，不将改写后的句子交给命令或模型。
 _ASR = (
+    (re.compile(r"^(?:现在|场上|当前)?是?(?:什么|啥)[七棋]$"), "现在什么旗"),
+    (re.compile(r"^(?:快收|快休)(?=勾上了吗$|还剩几次$|还有几次$)"), "快修"),
+    (re.compile(r"^(?:现在)?(?:赛到|晒到|再到)(?=温度是?多少度?$)"), "赛道"),
+    (re.compile(r"^(?:现在)?(?:赛到|晒到|再到)湿度是?多少$"), "赛道干湿情况"),
+    (re.compile(r"^(最近|近|过去)([三五35])[权泉川]的?平均圈[速数]$"), r"\1\2圈平均圈速"),
     (re.compile(r"^(?:我)?(?:现在的?|目前的?)?(?:制动|刹车)偏[制至指](?=多少|是|$)"), "刹车偏置"),
     (re.compile(r"^(?:赛场这边|场上|现在)?汽温(?=有?几度|多少度)"), "气温"),
     (re.compile(r"^(?:现在)?(?:我)?(?:现在)?有多少是固点$"), "我现在有多少事故点"),
@@ -231,6 +236,9 @@ def propose(text: str, previous: str = "") -> Proposal:
     if "%" not in text and "％" not in text:
         if direct := lib.catalog_hit(q):
             return Proposal(direct[0], 100, "catalog", direct[1])
+        # 这一类先于泛化的“上一圈”规则，否则会把油耗答成圈速。
+        if re.fullmatch(r"上一?圈(?:油号|油好|邮耗|游耗|友耗|友号)(?:多少|几升)?", short):
+            return Proposal("pace_burn_last", 90, "homophone")
         hit = lib.rule_hit(q)
         if hit and hit[0] in lib.LIMITS:
             return Proposal(hit[0], 100, "limit", hit[1])

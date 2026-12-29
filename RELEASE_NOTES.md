@@ -2,6 +2,12 @@
 
 [完整使用指南](docs/guide/user-guide.md) · [文档目录](docs/README.md) · [下载最新正式版](https://github.com/xxushengcchen/LittleNavigator/releases/latest) · [历次许可变更](LICENSE-CHANGE.md)
 
+## 🏁 小小领航员 v2.1.0
+
+修复部分启动白屏和关窗失效，改善模型切换与轻声识别。新增问答方式选择、记录搜索和主动提醒开关。问题反馈仅支持本机检查与复制。
+
+[完整说明](docs/releases/v2.1.0.md) · [问答与语音设置](docs/guide/v2.1.0-settings.md) · [下载安装](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.1.0)
+
 ## 🔑 小小领航员 v2.0.2
 
 修复问答模型 API Key 在关闭程序后丢失的问题。升级后，在「AI 工程师」里重新输入一次密钥并点「保存模型设置」。同一 Windows 用户下次打开程序即可沿用。

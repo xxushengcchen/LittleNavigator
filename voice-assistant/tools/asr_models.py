@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import time
 import sys
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Type
@@ -85,6 +86,7 @@ class SenseVoiceAsr(BaseAsr):
     def _build(self) -> None:
         d = self.models_root / "sense-voice"
         self._check(d, "model.int8.onnx", "tokens.txt")
+        self._decode_lock = threading.Lock()
         self.rec = sherpa_onnx.OfflineRecognizer.from_sense_voice(
             model=str(d / "model.int8.onnx"),
             tokens=str(d / "tokens.txt"),
@@ -94,14 +96,25 @@ class SenseVoiceAsr(BaseAsr):
             debug=False,
         )
 
+    def warmup(self) -> None:
+        self._decode(np.zeros(SAMPLE_RATE // 2, dtype=np.float32))
+
     def transcribe(self, samples: np.ndarray, sr: int = SAMPLE_RATE) -> AsrResult:
         x = self._prep(samples, sr)
+        # 静音、恒定直流和空输入没有可识别的语音，不能让模型猜出“嗯”等问句。
+        if not len(x) or np.ptp(x) < .0001:
+            return AsrResult("", 0., len(x) / SAMPLE_RATE)
+        return self._decode(x)
+
+    def _decode(self, x: np.ndarray) -> AsrResult:
         audio_sec = len(x) / SAMPLE_RATE
         t0 = time.perf_counter()
-        s = self.rec.create_stream()
-        s.accept_waveform(SAMPLE_RATE, x)
-        self.rec.decode_stream(s)
-        text = s.result.text
+        # 旧监听停止超时又启动时，不能让两个工作线程同时使用同一个原生解码器。
+        with self._decode_lock:
+            s = self.rec.create_stream()
+            s.accept_waveform(SAMPLE_RATE, x)
+            self.rec.decode_stream(s)
+            text = s.result.text
         return AsrResult(text.strip(), time.perf_counter() - t0, audio_sec)
 
 

@@ -65,6 +65,9 @@ def candidate(text: str) -> str | None:
         return None
     for old, new in _HOMOPHONES:
         q = q.replace(old, new)
+    # 只接受完整的剩油量问句，不把邮件、其他车辆或调油口令当作本车油量。
+    if re.fullmatch(r"(?:我的?|现在|目前)?(?:邮箱|油箱)里?(?:还剩|剩下|还有)(?:几|多少)(?:升|生|声|身)油?[啊呢]?", q):
+        return "油箱还剩几升油"
     if _OUTSIDE.search(q) or _DISTRACTOR.search(q) or q.count("多少") > 1:
         return None
     if "油" in q or "续航" in q:
