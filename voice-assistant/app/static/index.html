@@ -404,10 +404,11 @@
   <dialog class="ira-dialog" id="ira-feedback" aria-labelledby="feedback-title" aria-describedby="feedback-policy">
     <div class="dialog-header"><h2 id="feedback-title">反馈问题</h2><button class="ira-btn quiet" type="button" data-close-dialog aria-label="关闭反馈">×</button></div>
     <p id="feedback-policy">本版未开通收件服务。可以在本机检查并复制描述，不会上传任何内容。</p>
-    <div class="feedback-label"><label for="feedback-text">问题描述</label><span id="feedback-count" class="ira-num">0 / 600</span></div>
-    <textarea class="ira-input" id="feedback-text" rows="5" maxlength="600" autofocus autocomplete="off" spellcheck="false" aria-describedby="feedback-hint" placeholder="例如，保存模型设置后窗口变白，重启后恢复。"></textarea>
-    <p class="ira-hint" id="feedback-hint">请删去姓名、联系方式、密钥、文件路径和其他隐私。自动检查可能有遗漏。关闭后清空内容。</p>
-    <label id="feedback-opt" hidden><input type="checkbox" role="switch" id="feedback-confirm">我已核对文字，允许本次通过 Google 转交</label>
+    <div class="feedback-label"><label for="feedback-text">问题描述</label><span id="feedback-count" class="ira-num">0 / 450</span></div>
+    <textarea class="ira-input" id="feedback-text" rows="4" maxlength="450" autofocus autocomplete="off" spellcheck="false" aria-describedby="feedback-hint" placeholder="例如，保存模型设置后窗口变白，重启后恢复。"></textarea>
+    <p class="ira-hint" id="feedback-hint">请删去姓名、联系方式、密钥、路径等隐私。自动检查可能有遗漏。</p>
+    <div id="feedback-summary" hidden></div>
+    <label id="feedback-opt" hidden><input type="checkbox" role="switch" id="feedback-confirm">已核对描述和日志摘要，同意本次通过 Google 发送</label>
     <p role="status" id="feedback-status"></p>
     <div class="ira-row">
       <button class="ira-btn ira-btn-primary" type="button" id="feedback-preview" disabled>检查并预览</button>

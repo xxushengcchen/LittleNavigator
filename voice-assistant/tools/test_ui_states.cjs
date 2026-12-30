@@ -52,7 +52,8 @@ async function run(browser) {
       case "/api/feedback/preview":
         assert.deepEqual(Object.keys(body), ["description"]);
         if (body.description.includes("@")) return send({ error: "请删除个人信息" }, 400);
-        return send({ description: body.description.trim(), available: !!state.app.feedback_available });
+        return send({ description: body.description.trim(), diagnostics: "日志摘要 v2.1.1\n窗口重建一次,模型回退少量",
+          preview_id: "preview-only", available: !!state.app.feedback_available });
       case "/api/feedback/send":
         feedbackPosts.push(body);
         return send({ status: "sent" });
@@ -459,6 +460,7 @@ async function run(browser) {
   await page.fill("#feedback-text", note);
   await page.click("#feedback-preview");
   await text("#feedback-status", "未发送");
+  await text("#feedback-summary", "窗口重建一次");
   assert.ok(await at("#feedback-send").isHidden());
   assert.deepEqual(feedbackPosts, []);
   await page.keyboard.press("Escape");
@@ -474,13 +476,16 @@ async function run(browser) {
   assert.ok(await at("#feedback-send").isDisabled());
   await page.check("#feedback-confirm");
   await page.click("#feedback-edit");
+  assert.ok(await at("#feedback-summary").isHidden());
+  assert.equal(await at("#feedback-summary").textContent(), "");
   await page.click("#feedback-preview");
   await at("#feedback-confirm").waitFor();
   assert.ok(await at("#feedback-send").isDisabled());
   await page.check("#feedback-confirm");
   await page.click("#feedback-send");
   await text("#feedback-status", "已发送");
-  assert.deepEqual(feedbackPosts, [{ description: note, confirmed: true }]);
+  assert.deepEqual(feedbackPosts, [{ description: note, confirmed: true, preview_id: "preview-only" }]);
+  assert.equal(await at("#feedback-summary").textContent(), "");
   assert.equal(await at("#feedback-text").inputValue(), "");
   await page.evaluate(() => window.__lnClosePrompt());
   await at("#ln-close-layer").waitFor();

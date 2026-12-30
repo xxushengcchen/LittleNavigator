@@ -2,6 +2,12 @@
 
 [完整使用指南](docs/guide/user-guide.md) · [文档目录](docs/README.md) · [下载最新正式版](https://github.com/xxushengcchen/LittleNavigator/releases/latest) · [历次许可变更](LICENSE-CHANGE.md)
 
+## 小小领航员 v2.1.1
+
+新增手动发送问题反馈。先在本机预览描述、软件版本和自动日志摘要，再勾选本次发送开关并点击「发送反馈」，通过 Google 转交给开发者。默认不发送，不附加原始日志或录音。
+
+[完整说明](docs/releases/v2.1.1.md) · [反馈与隐私](docs/guide/v2.1.1-feedback.md) · [下载安装](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.1.1)
+
 ## 🏁 小小领航员 v2.1.0
 
 修复部分启动白屏和关窗失效，改善模型切换与轻声识别。新增问答方式选择、记录搜索和主动提醒开关。问题反馈仅支持本机检查与复制。

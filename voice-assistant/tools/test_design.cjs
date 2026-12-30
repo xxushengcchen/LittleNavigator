@@ -213,7 +213,9 @@ async function softwareFlow(browser, theme) {
     await page.locator("#feedback-text").fill("切换主题后窗口变白");
     await page.locator("#feedback-preview").click();
     await page.locator("#feedback-copy").waitFor();
-    assert.ok(await page.locator("#feedback-send").isHidden());
+    assert.ok((await page.locator("#feedback-summary").textContent()).startsWith("日志摘要"));
+    assert.ok(await page.locator("#feedback-send").isDisabled());
+    assert.equal(await page.locator("#feedback-send").isVisible(), !!(await page.evaluate(() => window.__state.app.feedback_available)));
     await screenshot(page, "software-feedback-" + theme);
     await scan(page, "feedback-" + theme);
     await page.keyboard.press("Escape");

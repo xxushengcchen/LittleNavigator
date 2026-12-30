@@ -2111,19 +2111,21 @@
   });
   about.addEventListener("close", function () { aboutOpener?.focus(); });
 
-  // A feedback draft lives in this dialog only. Never add state, settings,
-  // identifiers or the contents of the currently selected question.
+  // The service freezes a fixed-vocabulary summary on preview. No file attachments.
   var feedback = $("#ira-feedback");
   var description = $("#feedback-text");
   var preview = $("#feedback-preview");
   var sendFeedback = $("#feedback-send");
   var allowFeedback = $("#feedback-confirm");
-  var feedbackOpener, reviewed = "", reviewId = 0;
+  var summary = $("#feedback-summary");
+  var feedbackOpener, reviewed = "", reviewId = 0, previewId = "", reviewedSummary = "";
   var sending = false;
   function feedbackNote(message) { setText("#feedback-status", message); }
   function editFeedback() {
     reviewId++;
     reviewed = "";
+    previewId = reviewedSummary = summary.textContent = "";
+    summary.hidden = true;
     description.readOnly = false;
     allowFeedback.checked = false;
     sendFeedback.disabled = true;
@@ -2131,7 +2133,7 @@
     $("#feedback-opt").hidden = sendFeedback.hidden = true;
     $("#feedback-copy").hidden = $("#feedback-edit").hidden = true;
     setText('label[for="feedback-text"]', "问题描述");
-    setText("#feedback-count", description.value.length + " / 600");
+    setText("#feedback-count", description.value.length + " / 450");
     preview.disabled = description.value.trim().length < 4;
     feedbackNote("");
   }
@@ -2140,7 +2142,7 @@
     feedbackOpener = drawer ? $("#nav-toggle") : opener;
     if (drawer) closeNav();
     setText("#feedback-policy", window.__state?.app?.feedback_available
-      ? "只发送你核对过的文字给开发者。不会附带录音、日志、设置、设备信息或比赛数据。"
+      ? "提交时自动附上版本和近期日志摘要，可先预览。不会附带原始日志、问答内容、录音、设置或比赛数据。"
       : "本版未开通收件服务。可以在本机检查并复制描述，不会上传任何内容。");
     feedback.showModal();
     description.focus();
@@ -2163,14 +2165,19 @@
       var checked = await api("/api/feedback/preview", { description: description.value });
       if (id !== reviewId || !feedback.open) return;
       reviewed = checked.description;
+      previewId = checked.preview_id;
+      reviewedSummary = checked.diagnostics;
+      if (!previewId || !reviewedSummary) throw new Error("预览不完整，请重新检查。");
       description.value = reviewed;
       description.readOnly = true;
-      setText('label[for="feedback-text"]', "预览全文");
-      setText("#feedback-count", reviewed.length + " / 600");
+      summary.textContent = reviewedSummary;
+      summary.hidden = false;
+      setText('label[for="feedback-text"]', "描述预览");
+      setText("#feedback-count", reviewed.length + " / 450");
       preview.hidden = true;
       $("#feedback-copy").hidden = $("#feedback-edit").hidden = false;
       $("#feedback-opt").hidden = sendFeedback.hidden = !checked.available;
-      feedbackNote(checked.available ? "请逐字确认不含隐私，再开启本次发送。" :
+      feedbackNote(checked.available ? "尚未发送。发送时 Google 可见网络请求的 IP 地址。" :
         "收件服务尚未开通，未发送。可以复制描述留存。");
       (checked.available ? allowFeedback : $("#feedback-copy")).focus();
     } catch (e) {
@@ -2181,7 +2188,8 @@
     }
   };
   allowFeedback.onchange = function () {
-    sendFeedback.disabled = sending || !this.checked || !reviewed || reviewed !== description.value;
+    sendFeedback.disabled = sending || !this.checked || !previewId || !reviewed ||
+      reviewed !== description.value || reviewedSummary !== summary.textContent;
   };
   $("#feedback-copy").onclick = async function () {
     var id = reviewId;
@@ -2196,7 +2204,8 @@
   };
   sendFeedback.onclick = async function () {
     if (sending || this.disabled || this.hidden || !allowFeedback.checked ||
-        !description.readOnly || !reviewed || reviewed !== description.value) return;
+        !description.readOnly || !previewId || !reviewed || reviewed !== description.value ||
+        reviewedSummary !== summary.textContent || summary.hidden) return;
     var id = ++reviewId;
     sending = true;
     this.disabled = true;
@@ -2205,7 +2214,7 @@
     feedbackNote("正在提交，请勿重复发送。关闭窗口不会撤回。");
     var status;
     try {
-      var result = await api("/api/feedback/send", { description: reviewed, confirmed: true });
+      var result = await api("/api/feedback/send", { description: reviewed, confirmed: true, preview_id: previewId });
       status = result.status;
     } catch (_) { status = "unknown"; }
     sending = false;
@@ -2222,6 +2231,8 @@
       this.hidden = true;
       $("#feedback-copy").hidden = $("#feedback-edit").hidden = false;
       feedbackNote(status === "busy" ? "提交过于频繁，未发送。请稍后重新预览。" :
+        status === "expired" ? "预览已失效，未发送。请点「修改」重新检查。" :
+        status === "offline" ? "收件服务未开通，未发送。可复制描述留存。" :
         status === "invalid" ? "描述未通过检查，请修改后重新预览。" :
         "未能确认送达。不会自动重试，请先复制留存。");
       $("#feedback-edit").focus();

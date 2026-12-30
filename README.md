@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.1.0"><strong>下载 Windows 版 v2.1.0</strong></a>
+  <a href="https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.1.1"><strong>下载 Windows 版 v2.1.1</strong></a>
   · <a href="docs/guide/user-guide.md"><strong>从零开始看图设置</strong></a>
   · <a href="docs/guide/user-guide.md#12-按症状排错">遇到问题</a>
   · <a href="docs/README.md">全部文档</a>
@@ -21,15 +21,17 @@
 
 ![v2.0.0 比赛控制台，AI 工程师关闭时本地回答剩余油量，右边显示下次进站的轮位勾选。图中为模拟数据](website/assets/guide/dashboard.png)
 
-**[v2.1.0 改进了白屏恢复、模型切换与语音识别](docs/releases/v2.1.0.md)。** 日间窗口增加外框。问答默认本地优先，在「AI 工程师」可改为「全部问答优先走 LLM」。已在 v2.0.2 保存的问答密钥可沿用。[查看设置和回退说明](docs/guide/v2.1.0-settings.md)
+**[v2.1.1 支持在软件内反馈问题](docs/releases/v2.1.1.md)。** 先在本机查看描述、软件版本和日志摘要，核对后再决定是否发送。发送开关默认关闭。[查看反馈步骤与隐私说明](docs/guide/v2.1.1-feedback.md)
+
+问答默认本地优先，在「AI 工程师」可改为「全部问答优先走 LLM」。[查看设置和回退说明](docs/guide/v2.1.0-settings.md)
 
 ## 第一次用，先听到声音
 
-1. 在 [v2.1.0 发布页](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.1.0) 展开 **Assets**，下载 [Windows 安装程序](https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.1.0/LittleNavigator-2.1.0-Setup-x64.exe)（约 620 MiB）和 [SHA256SUMS.txt](https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.1.0/SHA256SUMS.txt)。`Source code` 是给开发者用的源码。
+1. 在 [v2.1.1 发布页](https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.1.1) 展开 **Assets**，下载 [Windows 安装程序](https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.1.1/LittleNavigator-2.1.1-Setup-x64.exe)（约 620 MiB）和 [SHA256SUMS.txt](https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.1.1/SHA256SUMS.txt)。`Source code` 是给开发者用的源码。
 2. 在下载文件夹的地址栏输入 `powershell`，回车。运行下方两行。此版安装包未签名，请核对来源，确认两行校验值的 64 个十六进制字符完全一致后再双击安装。详见[图文指南第一节](docs/guide/user-guide.md#01-下载和校验)。
 
    ```powershell
-   (Get-FileHash -LiteralPath '.\LittleNavigator-2.1.0-Setup-x64.exe' -Algorithm SHA256).Hash
+   (Get-FileHash -LiteralPath '.\LittleNavigator-2.1.1-Setup-x64.exe' -Algorithm SHA256).Hash
    Get-Content -LiteralPath '.\SHA256SUMS.txt'
    ```
 
@@ -75,9 +77,9 @@
 
 ## 更新、隐私与反馈
 
-- **更新** 从 v1.9.5 起，在左下角版本号旁或右上角「关于」中点击 **检查更新** 才会查询 GitHub。新版需手动下载、校验和安装。[本版改动](docs/releases/v2.1.0.md) · [历次更新](RELEASE_NOTES.md)
+- **更新** 从 v1.9.5 起，在左下角版本号旁或右上角「关于」中点击 **检查更新** 才会查询 GitHub。新版需手动下载、校验和安装。[本版改动](docs/releases/v2.1.1.md) · [历次更新](RELEASE_NOTES.md)
 - **隐私** 本地 SenseVoice 识别和 ZipVoice 播报在电脑上运行。使用云端问答或云端语音时，相应服务会收到必要文本或比赛数据。模拟模式仍可能调用云服务。问答密钥由 Windows 按当前用户加密保存。界面填写的云端语音密钥仍只在本次运行中有效。
-- **反馈** 「工具 → 反馈问题」可在本机检查并复制问题描述，本版未启用邮件发送。安装版数据默认位于 `%LOCALAPPDATA%\LittleNavigator`。遇到问题先[按症状排查](docs/guide/user-guide.md#12-按症状排错)，再用脱敏信息[提交 Issue](https://github.com/xxushengcchen/LittleNavigator/issues)。请勿公开密钥或整包日志。漏洞请按[安全策略](SECURITY.md)私下报告。
+- **反馈** 在「工具 → 反馈问题」写下操作和现象，点「检查并预览」。核对全文、勾选本次发送开关并点「发送反馈」后，才会通过 Google 转交给开发者。网络服务可见请求 IP。不会附加日志原文、问答记录或录音。检查可能漏掉个人信息，请自行复核。也可先[按症状排查](docs/guide/user-guide.md#12-按症状排错)，或用脱敏信息[提交公开 Issue](https://github.com/xxushengcchen/LittleNavigator/issues)。漏洞请按[安全策略](SECURITY.md)私下报告。
 
 ## 开发与贡献
 

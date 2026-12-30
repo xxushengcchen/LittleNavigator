@@ -54,13 +54,13 @@
     </details>
     <article aria-labelledby="intro">
       <div class="reader-tools">
-        <span class="mono">Windows x64 · v2.1.0</span>
+        <span class="mono">Windows x64 · v2.1.1</span>
         <button id="print-guide" type="button" hidden>打印 / 存为 PDF</button>
       </div>
       <h1 id="intro">小小领航员使用指南</h1>
-<p>从第一次安装到在 iRacing 里听见中文回答。适用于 Windows x64 安装版 v2.1.0。第一次用，先戴上耳机，暂时别进比赛。</p>
+<p>从第一次安装到在 iRacing 里听见中文回答。适用于 Windows x64 安装版 v2.1.1。第一次用，先戴上耳机，暂时别进比赛。</p>
 <p><strong>完整体验需要接入大模型。</strong> 油量、圈速和车距等常用查询可在本机完成。要分析比赛节奏或对比赛段用时，请<a href="#06-接入-ai-工程师">接入大模型并启用 AI 工程师</a>。</p>
-<p><strong>先选一条路线。</strong> 不确定选哪条，就从「只试声音」开始。部分插图沿用 v2.0.0 和 v2.0.1，图中版本号可能与安装版不同。<a href="#03-先让耳机出声">音色选择</a>截图已显示新版英文名。设备、遥测和问答记录为模拟示例。</p>
+<p><strong>先选一条路线。</strong> 不确定选哪条，就从「只试声音」开始。部分插图沿用 v2.0.0、v2.0.1 和 v2.1.0，图中版本号可能与安装版不同。<a href="#03-先让耳机出声">音色选择</a>截图已显示新版英文名。设备、遥测和问答记录为模拟示例。</p>
 <table>
 <thead>
 <tr>
@@ -90,7 +90,7 @@
 </tr>
 <tr>
 <td>赛后或遇到问题</td>
-<td><a href="#11-赛后复盘和导出日志">复盘和日志</a> · <a href="#12-按症状排错">按症状排错</a> · <a href="#13-退出更新和卸载">更新与卸载</a> · <a href="#14-进阶启动和数据位置">进阶启动</a></td>
+<td><a href="#11-赛后复盘和导出日志">复盘和日志</a> · <a href="#12-按症状排错">按症状排错</a> · <a href="#反馈问题时给哪些信息">反馈问题</a> · <a href="#13-退出更新和卸载">更新与卸载</a> · <a href="#14-进阶启动和数据位置">进阶启动</a></td>
 </tr>
 </tbody></table>
 <blockquote>
@@ -104,7 +104,7 @@
 <li>准备能正常播放的耳机。想用语音再接麦克风，没有麦克风也能用「文字试问」。安装版自带本地语音识别、两套中文播报音色和 WebView2 运行时安装程序，无需安装 Python 或下载源码。问答大模型需另行接入。</li>
 </ol>
 <h3 id="下载安装程序和校验清单">下载安装程序和校验清单</h3>
-<p>点击下表中的文件名，或从 <a href="https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.1.0">v2.1.0 官方发布页</a> 下载这两个文件，保存到同一个文件夹。</p>
+<p>点击下表中的文件名，或从 <a href="https://github.com/xxushengcchen/LittleNavigator/releases/tag/v2.1.1">v2.1.1 官方发布页</a> 下载这两个文件，保存到同一个文件夹。</p>
 <table>
 <thead>
 <tr>
@@ -113,26 +113,26 @@
 </tr>
 </thead>
 <tbody><tr>
-<td><a href="https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.1.0/LittleNavigator-2.1.0-Setup-x64.exe">LittleNavigator-2.1.0-Setup-x64.exe</a></td>
+<td><a href="https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.1.1/LittleNavigator-2.1.1-Setup-x64.exe">LittleNavigator-2.1.1-Setup-x64.exe</a></td>
 <td>Windows 安装程序，约 620 MiB。等浏览器显示下载完成</td>
 </tr>
 <tr>
-<td><a href="https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.1.0/SHA256SUMS.txt">SHA256SUMS.txt</a></td>
+<td><a href="https://github.com/xxushengcchen/LittleNavigator/releases/download/v2.1.1/SHA256SUMS.txt">SHA256SUMS.txt</a></td>
 <td>这版的校验清单。如果浏览器直接显示文字，按 <code>Ctrl + S</code> 保存</td>
 </tr>
 </tbody></table>
 <p>GitHub 发布页里的 <code>Source code (zip)</code> 和 <code>Source code (tar.gz)</code> 只包含源码，安装时可以跳过。</p>
 <h3 id="校验安装程序">校验安装程序</h3>
 <ol>
-<li>打开存放 EXE 和 <code>SHA256SUMS.txt</code> 的文件夹。下方校验值对应 v2.1.0 的 EXE。</li>
+<li>打开存放 EXE 和 <code>SHA256SUMS.txt</code> 的文件夹。下方校验值对应 v2.1.1 的 EXE。</li>
 <li>在资源管理器按 <code>Alt + D</code>，输入 <code>powershell</code> 并回车。这样打开的命令行就在当前文件夹里。</li>
 <li>把下面两行粘进去，按回车。第一行计算安装包的 SHA-256 校验值，第二行读出官方清单。</li>
 </ol>
-<pre><code class="language-powershell">(Get-FileHash -LiteralPath &#39;.\LittleNavigator-2.1.0-Setup-x64.exe&#39; -Algorithm SHA256).Hash
+<pre><code class="language-powershell">(Get-FileHash -LiteralPath &#39;.\LittleNavigator-2.1.1-Setup-x64.exe&#39; -Algorithm SHA256).Hash
 Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 </code></pre>
-<p><strong>看到什么才可以继续？</strong> 第一行的 64 个字符与清单中该文件名前面的 64 个字符完全一致，大小写可以不同。本次 v2.1.0 安装包的 SHA-256 如下。</p>
-<pre><code class="language-text">05a9e70f9eae3491d65f0a76e467859f7664df0b68801e41788a201f52b24330
+<p><strong>看到什么才可以继续？</strong> 第一行的 64 个字符与清单中该文件名前面的 64 个字符完全一致，大小写可以不同。本次 v2.1.1 安装包的 SHA-256 如下。</p>
+<pre><code class="language-text">5143560da126f3aea2532215a0b9c5aaee96553b53c92559040ba4699eb75a64
 </code></pre>
 <ul>
 <li>找不到文件？检查两项是否都下载完成，是否有 <code>(1)</code>、重复的 <code>.txt</code> 或不同版本号。让命令中的文件名与实际文件一致。</li>
@@ -141,7 +141,7 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 </ul>
 <h2 id="02-安装和首次启动"><span><span class="mono">02</span> 安装和首次启动</span></h2>
 <ol>
-<li>双击校验通过的 <code>LittleNavigator-2.1.0-Setup-x64.exe</code>。如果出现安装模式选项，个人电脑只给自己使用时选「为我安装」。给这台电脑所有账户安装需要管理员权限。</li>
+<li>双击校验通过的 <code>LittleNavigator-2.1.1-Setup-x64.exe</code>。如果出现安装模式选项，个人电脑只给自己使用时选「为我安装」。给这台电脑所有账户安装需要管理员权限。</li>
 <li>选择安装语言，阅读许可和安装说明。第一次安装可沿用默认位置。升级时请先看<a href="#13-退出更新和卸载">如何保留原设置</a>。</li>
 <li>想在桌面看到图标就勾选 <strong>创建桌面快捷方式</strong>。点 <strong>安装</strong>，等待文件复制和 WebView2 安装完成。WebView2 负责显示软件窗口。</li>
 <li>默认启动会尝试开启按键监听，先在本机试录约 0.3 秒检查输入设备。接受这一点就勾选 <strong>启动小小领航员</strong> 并完成安装。以后按 Windows 键搜索「小小领航员」即可启动。</li>
@@ -151,7 +151,7 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 </code></pre>
 <p>进软件后到 <strong>语音输入 → 下次启动时</strong> 选 <strong>手动开启监听</strong>。这项影响下次启动。要立刻停下当前监听，另点 <strong>停止监听</strong>。只做文字操作可以跳过第 04 节。</p>
 <h3 id="第一次看到比赛控制台">第一次看到比赛控制台</h3>
-<p>先确认左下角的版本号为 <strong>v2.1.0</strong>，再看顶部的游戏连接、麦克风、AI 工程师和语音合成。此时没开 iRacing，游戏未连接、遥测显示 <code>—</code> 都正常。全新安装默认关闭 AI、语音改车和游戏内悬浮窗。升级用户可能保留旧选择。</p>
+<p>先确认左下角的版本号为 <strong>v2.1.1</strong>，再看顶部的游戏连接、麦克风、AI 工程师和语音合成。此时没开 iRacing，游戏未连接、遥测显示 <code>—</code> 都正常。全新安装默认关闭 AI、语音改车和游戏内悬浮窗。升级用户可能保留旧选择。</p>
 <p>下图关闭了 AI 工程师和麦克风监听。通过「文字试问」查油量后，最近一次回应显示 <strong>本地燃油问答</strong>，回答的 18.4 升与下方比赛快照一致。实际读数以你自己的比赛为准。</p>
 <figure><a class="screenshot" href="assets/guide/dashboard.png" aria-label="放大查看，比赛控制台示例，模拟遥测、最近回答和下次进站轮位"><img src="assets/guide/dashboard.png" alt="比赛控制台示例，模拟遥测、最近回答和下次进站轮位" width="1440" height="900"></a><figcaption>比赛控制台示例，模拟遥测、最近回答和下次进站轮位</figcaption></figure>
 <table>
@@ -171,13 +171,13 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 </tr>
 <tr>
 <td>工具</td>
-<td><strong>文字试问</strong> 输入一句话，预检后再决定是否发送或执行</td>
+<td><strong>文字试问</strong> 预检后再决定是否提问或执行。<strong>反馈问题</strong> 在本机查看描述和日志摘要，自行决定是否提交</td>
 </tr>
 </tbody></table>
 <p>找不到页面时，在软件窗口按 <code>Ctrl + K</code>，输入页面名，例如「语音播报」，用方向键选择、回车打开，<code>Esc</code> 收起。窗口窄时可以先展开左侧导航。顶栏可选日间、夜间或跟随系统。</p>
 <h3 id="移动主窗口">移动主窗口</h3>
 <p>按住标题栏中「查找页面或试问」两侧的空白处，拖到合适的位置再松开鼠标。窗口较窄时，可以从搜索框上方或下方的空隙起拖。左上角的图标和「小小领航员」字样也能拖动。</p>
-<p>搜索框、主题、「关于」、最小化和关闭按钮仍可正常点击。如果只能从左上角拖动，请打开「关于」核对版本。若仍是旧版，选择「直接退出」，确认托盘图标消失后再打开 v2.1.0。游戏内悬浮窗的移动方法见<a href="#10-调整游戏内悬浮窗">第 10 节</a>。</p>
+<p>搜索框、主题、「关于」、最小化和关闭按钮仍可正常点击。如果只能从左上角拖动，请打开「关于」核对版本。若仍是旧版，选择「直接退出」，确认托盘图标消失后再打开 v2.1.1。游戏内悬浮窗的移动方法见<a href="#10-调整游戏内悬浮窗">第 10 节</a>。</p>
 <h2 id="03-先让耳机出声"><span><span class="mono">03</span> 先让耳机出声</span></h2>
 <p>试听不需要游戏、麦克风或模型服务账号。两款本地音色都能播报中文，升级后会保留原有选择。</p>
 <p><a href="index.html#radio">试听 Estara 和 Vesperis 的原声与无线电效果</a></p><table>
@@ -432,10 +432,16 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 <p>赛节结束、软件空闲后，打开 <strong>AI 工程师 → 赛后复盘</strong>。把答案和当时的数据对照。确认正确再点 <strong>正确，入库</strong>，答错选 <strong>错误</strong>，不实用选 <strong>没帮助</strong>。没有用过 AI 时，这里可能为空。</p>
 <p>提取动态回答模板时，软件可能再次请求模型。看到保存成功才算入库。「未通过校验，未入库」表示这条没有存进去。以后命中「学习库」表示复用了本地记录。需要清理前，先备份数据，再打开 <strong>AI 工程师 → 学习库维护</strong> 核对范围。</p>
 <h3 id="反馈问题时给哪些信息">反馈问题时给哪些信息</h3>
-<p>在 <strong>工具 → 反馈问题</strong> 写下操作和现象，点「检查并预览」。v2.1.0 只在本机检查并允许复制文字，显示「未发送」。不要填写姓名、联系方式、密钥或文件路径。复制后再检查一遍，关闭窗口不会清空系统剪贴板。</p>
-<p>如果需要自己排查，可点 <strong>问答记录 → 导出日志</strong>。看到「日志已保存到本机」后，按提示打开目录。默认安装版可按 <code>Win + R</code> 输入 <code>%LOCALAPPDATA%\LittleNavigator\日志导出</code>，找最新的 <code>LittleNavigator-logs-*.zip</code>。导出只在电脑上生成文件。</p>
+<ol>
+<li>打开 <strong>工具 → 反馈问题</strong>，用 4 至 450 字描述操作和现象。例如“选择本地音色后点试听，按钮恢复了，但耳机里没有声音”。不要写姓名、联系方式、密钥、文件路径或其他个人信息。</li>
+<li>点 <strong>检查并预览</strong>。这一步在本机完成。核对描述、软件版本和自动生成的日志摘要。根据可用记录，摘要会列出固定的事件分类、次数档位和近期事件的先后顺序。<strong>自动检查可能漏检，请自行复核。</strong></li>
+<li>发送开关默认关闭。愿意分享全部预览内容时，勾选本次发送开关，再点 <strong>发送反馈</strong>。修改描述或预览超时后，需要重新检查和确认。如果不想提交，请在发送前关闭窗口。开始发送后，关窗无法撤回。</li>
+</ol>
+<p>反馈功能只在确认发送时联网，通过 Google 转交给开发者。网络服务可见请求 IP。程序不会附带原始日志文本、问答记录、配置、设备信息、路径、截图、音频或游戏数据，不会在后台自动上传。发送失败不会自动重试。若结果不明确，请勿连续提交。<a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/guide/v2.1.1-feedback.md">详细了解反馈与隐私</a></p>
+<h3 id="在本机导出日志">在本机导出日志</h3>
+<p>如果需要自己排查，可点 <strong>问答记录 → 导出日志</strong>。看到「日志已保存到本机」后，按提示打开目录。默认安装版可按 <code>Win + R</code> 输入 <code>%LOCALAPPDATA%\LittleNavigator\日志导出</code>，找最新的 <code>LittleNavigator-logs-*.zip</code>。导出只在电脑上生成文件，反馈功能不会附加这个压缩包。</p>
 <p>压缩包可能含提问、回答、系统环境、设备名和本机路径。<strong>不要直接公开整包日志或配置文件。</strong> 先查看内容，遮住姓名、路径、密钥、私人服务地址和其他个人信息，保留必要片段。普通问题可按下面的示例写到 <a href="https://github.com/xxushengcchen/LittleNavigator/issues">GitHub Issues</a>。安全漏洞请按<a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/SECURITY.md">安全策略</a>私下报告。</p>
-<pre><code class="language-text">版本和系统  小小领航员 v2.1.0，Windows 11 x64，安装版
+<pre><code class="language-text">版本和系统  小小领航员 v2.1.1，Windows 11 x64，安装版
 使用环境    真实练习赛，停车，USB 耳机，本地 Estara，语音改车关闭
 出现时间    当地时间 19 点 32 分左右
 复现步骤    语音播报 → 黄旗警告 → 合成并试听
@@ -648,10 +654,12 @@ Get-Content -LiteralPath &#39;.\SHA256SUMS.txt&#39;
 </tr>
 </tbody></table>
 <p>安装版设置了 <code>LITTLE_NAVIGATOR_DATA_DIR</code> 时，使用指定的绝对目录。旧便携版默认把个人数据放在程序所在目录。实际路径也可能受自定义配置影响。</p>
-<p><a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/README.md">文档目录</a> · <a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/releases/v2.1.0.md">版本说明</a> · <a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/INSTALLER-EULA.md">安装包许可</a> · <a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/LICENSE-CHANGE.md">当前源码与历史版本的许可区别</a></p>
+<p><a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/README.md">文档目录</a> · <a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/docs/releases/v2.1.1.md">版本说明</a> · <a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/INSTALLER-EULA.md">安装包许可</a> · <a href="https://github.com/xxushengcchen/LittleNavigator/blob/main/LICENSE-CHANGE.md">当前源码与历史版本的许可区别</a></p>
 <p>小小领航员是独立项目，与 iRacing 官方无关。涉及发车、进站和比赛策略时，以游戏提示和实际读数为准。</p>
       <section aria-labelledby="versions">
         <h2 id="versions">版本记录</h2>
+        <h3 class="mono" id="v2-1-1">v2.1.1</h3>
+        <p>「工具 → 反馈问题」支持手动发送。先在本机核对描述、版本和日志摘要，勾选开关并点「发送反馈」后，才会通过 Google 转交给开发者。<a href="#反馈问题时给哪些信息">查看发送步骤与隐私说明</a></p>
         <h3 class="mono" id="v2-1-0">v2.1.0</h3>
         <p>日间窗口增加外框，主窗口和悬浮窗遇到浏览器故障会尝试恢复。改进轻声识别，增加问答记录搜索与主动赛事提醒开关。<a href="#06-接入-ai-工程师">设置问答方式</a>可让普通问题优先交给模型。反馈入口支持本机检查和复制，未开通邮件发送。</p>
         <h3 class="mono" id="v2-0-2">v2.0.2</h3>

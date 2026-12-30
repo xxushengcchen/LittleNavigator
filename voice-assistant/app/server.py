@@ -172,7 +172,6 @@ class Service:
         self.lock = threading.RLock()
         self.listener_lock = threading.RLock()
         self.api_token = secrets.token_urlsafe(32)
-        self.feedback = Feedback()
         self.log = RingLog()
         self.cfg_path = cfg_path
         self.cfg = cfg_mod.load(cfg_path)
@@ -191,6 +190,7 @@ class Service:
         self._overlay_layout_mode = False
         self.qa_log = self.asst.qa_log
         self.miss_log = self.asst.miss_log
+        self.feedback = Feedback(self.asst.log_dir, app_version())
 
     # ---------------------------------------------------------------- 语音输入
     def asr_model(self) -> str:
@@ -1306,9 +1306,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(self.service.ai_models())
             elif u.path in ("/api/feedback/preview", "/api/feedback/send"):
                 ai = self.service.cfg["ai"]
+                tts = ai.get("tts", {})
                 self._json(self.service.feedback.handle(
                     body, preview=u.path.endswith("/preview"),
-                    private=(self.service.api_token, ai.get("api_key"), ai.get("tts", {}).get("api_key"))))
+                    private=(self.service.api_token, ai.get("api_key"), tts.get("api_key"),
+                             ai.get("base_url"), tts.get("base_url"), tts.get("prompt_text"),
+                             tts.get("prompt_wav"), tts.get("model_dir"))))
             elif u.path == "/api/updates/check":
                 if body:
                     raise ValueError("检查更新不接受自定义参数")

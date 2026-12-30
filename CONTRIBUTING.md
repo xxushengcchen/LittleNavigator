@@ -4,11 +4,15 @@
 
 ## 反馈一个可复现的问题
 
+在 v2.1.1 中，可通过「工具 → 反馈问题」把问题描述、软件版本和日志摘要转交给开发者。先在本机[检查并预览发送内容](docs/guide/v2.1.1-feedback.md)，确定不含个人信息后再决定是否发送。请勿粘贴原始日志或配置。
+
+### 在 GitHub 公开讨论
+
 先查[已有 Issue](https://github.com/xxushengcchen/LittleNavigator/issues)。安全漏洞或凭据泄露请按[安全策略](SECURITY.md)私下处理。普通问题可复制下表到[新 Issue](https://github.com/xxushengcchen/LittleNavigator/issues/new)，删掉不适用的项目。
 
 | 需要的信息 | 示例 |
 | --- | --- |
-| 软件与环境 | v2.1.0 安装版，Windows 11 x64，右 Ctrl，USB 耳机 |
+| 软件与环境 | v2.1.1 安装版，Windows 11 x64，右 Ctrl，USB 耳机 |
 | 何时出现 | 练习赛，第 3 圈，在车内。补充车型、赛道和复现频率 |
 | 具体操作 | 按住右 Ctrl，说“目前还剩几升油”，松开 |
 | 识别、回答与播报 | 识别成“目前还剩几升有”，回答没听明白，耳机正常播出这句话 |
